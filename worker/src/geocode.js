@@ -52,6 +52,31 @@ export function placeFromText(text) {
   return { lat: best.lat, lon: best.lon, label: best.label, cc: best.cc, precision: 'place', level: best.kind === 'city' ? 'city' : 'country' };
 }
 
+/**
+ * Countries of every place a text names, in any letter case ("3am in sydney"), as whole
+ * words. Cities count only if they're big (lowercase small-city names are mostly ordinary
+ * words). Names in `ignore` (normalized) are skipped. Used to sanity-check a pin against the
+ * rest of the text, never to place a video on its own.
+ * @returns Map<countryCode, matchedName>
+ */
+export function countriesNamedIn(text, { ignore = [], minCityPop = 500000 } = {}) {
+  const out = new Map();
+  if (!text) return out;
+  const skip = new Set(ignore.map((s) => norm(String(s))));
+  const words = norm(String(text)).replace(/#/g, ' ').split(/[^\p{L}\p{N}'’.-]+/u)
+    .map((w) => w.replace(/^[.'’-]+|[.'’-]+$/g, '')).filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    for (let n = Math.min(MAX_NGRAM, words.length - i); n >= 1; n--) {
+      const k = words.slice(i, i + n).join(' ');
+      if (k.length < 4 || skip.has(k)) continue;
+      const city = CITY.get(k);
+      const hit = city && city.pop >= minCityPop ? city : COUNTRY_BY_NAME.get(k);
+      if (hit) { if (!out.has(hit.cc)) out.set(hit.cc, k); i += n - 1; break; }
+    }
+  }
+  return out;
+}
+
 function lookup(k) {
   const city = CITY.get(k);
   if (city) return { kind: 'city', ...city, label: cityLabel(city) };

@@ -132,3 +132,28 @@ test('before any theme maps exist, the API says the puzzle is not ready', async 
   assert.equal(res.status, 404);
   assert.equal((await res.json()).code, 'no_puzzle');
 });
+
+test('a title naming any place, in any case, is not a fair round', () => {
+  // The answer is elsewhere, but the title says sydney: misleading at best.
+  assert.equal(fairTier(R('g', 'trying the best kebab in sydney', 53.41, -2.98)), -1);
+  assert.equal(fairTier(R('h', 'my first time in japan', 35.6, 139.7)), -1);
+  assert.equal(fairTier(R('i', 'kebab crawl part 2', 35.6, 139.7)), 0);
+});
+
+test('a same-name town counts only when its country is confirmed', () => {
+  const liverpool = (extra) => R('liv', 'kebab crawl part 2', 53.41, -2.98, 'ai',
+    { level: 'city', label: 'Liverpool, United Kingdom', cc: 'GB', evidence: 'Liverpool', ...extra });
+  assert.equal(fairTier(liverpool({ confirmed: false })), -1, 'model guess only');
+  assert.equal(fairTier(liverpool({})), -1, 'older cached result without the flag');
+  assert.equal(fairTier(liverpool({ confirmed: true })), 1, 'text or channel backs the country');
+});
+
+test('five rounds even when the fair Shorts are close together: spacing relaxes 1,500 → 800 → 300 km', () => {
+  const EUROPE = [
+    R('lisbon', 'a', 38.72, -9.14), R('madrid', 'b', 40.42, -3.7), R('paris', 'c', 48.86, 2.35),
+    R('berlin', 'd', 52.52, 13.4), R('rome', 'e', 41.9, 12.5), R('vienna', 'f', 48.2, 16.37),
+  ];
+  const p = buildDaily('2026-12-20', [{ q: 't', results: EUROPE }]);
+  assert.equal(p.rounds.length, 5);
+  for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) assert.ok(km(p.rounds[i], p.rounds[j]) >= 300);
+});

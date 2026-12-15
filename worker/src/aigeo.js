@@ -10,7 +10,7 @@
 // Video text is untrusted: personal details and instruction-like passages are
 // removed, the rest is fenced as escaped JSON, and the answer is schema-checked.
 import TOWNS from './towns.json' with { type: 'json' };
-import { norm, cityLabel, countryByCode, countryByName, countryNames } from './geocode.js';
+import { norm, cityLabel, countryByCode, countryByName, countryNames, countriesNamedIn } from './geocode.js';
 
 export const DEFAULT_MODEL = '@cf/meta/llama-3.1-8b-instruct-fp8-fast';
 export const DEFAULT_BATCH = 20; // eval v1: 25-50 mixed videos per call made the 8B model inconsistent
@@ -191,6 +191,30 @@ export function resolveProposal({ city, country, evidence }) {
   return { place: { lat: c.lat, lon: c.lon, label: c.name, cc: c.cc, level: 'country' } };
 }
 
+/** Towns (>=15k people) with the same name in other countries. */
+export function namesakes(name, cc) {
+  return (TOWN_INDEX.get(norm(String(name || '').trim())) || []).filter((t) => t.cc !== cc);
+}
+
+/**
+ * Same-name towns. The model reads "Liverpool" and answers Liverpool, UK, but Liverpool is
+ * also a suburb of Sydney. If the rest of the text names a place in the namesake's country
+ * ("...then dinner in sydney"), move the pin there. Then record whether the country is
+ * backed by something besides the model's guess (`confirmed`): the town name is unique, or
+ * the text or the channel's country agree. The daily game only uses confirmed places.
+ */
+export function checkNamesake(place, text, channelCountry) {
+  if (!place || place.level !== 'city') return place;
+  const name = String(place.label).split(',')[0];
+  const others = namesakes(name, place.cc);
+  if (!others.length) return { ...place, confirmed: true };
+  const named = countriesNamedIn(text, { ignore: [name] });
+  if (named.has(place.cc) || channelCountry === place.cc) return { ...place, confirmed: true };
+  const moved = others.find((t) => named.has(t.cc));
+  if (moved) return { lat: moved.lat, lon: moved.lon, label: cityLabel(moved), cc: moved.cc, level: 'city', confirmed: true };
+  return { ...place, confirmed: false };
+}
+
 /** For a known-good city/country pair (eval labels): never rejects a real country. */
 export function resolveAiPlace(city, country) {
   const c = countryByCode(country) || countryByName(country);
@@ -216,7 +240,7 @@ function newStats(model) {
     rejected: { evidence: 0, unresolved: 0, vague: 0, invalid: 0 }, ms: 0, model, usage: null, error: null };
 }
 
-async function geocodeBatch(texts, { run, model, timeoutMs, debug }) {
+async function geocodeBatch(texts, ccs, { run, model, timeoutMs, debug }) {
   const stats = newStats(model);
   const places = new Map();
   const trace = [];
@@ -253,15 +277,16 @@ async function geocodeBatch(texts, { run, model, timeoutMs, debug }) {
         !norm(texts[p.i]).includes(norm(evidence))) { reject('evidence'); continue; }
     const r = resolveProposal({ city: p.city, country: p.country, evidence });
     if (r.reject) { reject(r.reject); continue; }
-    places.set(p.i, { ...r.place, precision: 'ai', evidence });
+    const place = checkNamesake(r.place, texts[p.i], ccs[p.i]);
+    places.set(p.i, { ...place, precision: 'ai', evidence });
     stats.accepted++;
-    if (t) { t.outcome = `accepted: ${r.place.label}`; trace.push(t); }
+    if (t) { t.outcome = `accepted: ${place.label}${place.confirmed === false ? ' (unconfirmed namesake)' : ''}`; trace.push(t); }
   }
   return { places, stats, trace };
 }
 
 /**
- * @param videos  [{title, tags, description}]
+ * @param videos  [{title, tags, description, channelCountry?}]
  * @param run     async (model, input) => raw model output (Workers AI binding or REST)
  * @returns {places: Map<index, place>, failed: Set<index>, stats, trace}
  *          failed = videos whose batch errored (no answer, not "no place"); trace only with debug.
@@ -280,10 +305,11 @@ export async function aiGeocode(videos, { run, model = DEFAULT_MODEL, timeoutMs 
     return text;
   });
 
+  const ccs = items.map((v) => (typeof v.channelCountry === 'string' ? v.channelCountry.toUpperCase() : null));
   const size = Math.max(1, Math.min(MAX_ITEMS, Number(batchSize) || DEFAULT_BATCH));
   const jobs = [];
   for (let start = 0; start < texts.length; start += size) {
-    jobs.push(geocodeBatch(texts.slice(start, start + size), { run, model, timeoutMs, debug }).then((r) => ({ ...r, start })));
+    jobs.push(geocodeBatch(texts.slice(start, start + size), ccs.slice(start, start + size), { run, model, timeoutMs, debug }).then((r) => ({ ...r, start })));
   }
   const usage = { prompt_tokens: 0, completion_tokens: 0 };
   let haveUsage = false;

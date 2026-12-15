@@ -262,10 +262,16 @@ https://shorts-atlas.pages.dev/daily/
 
 - **Fair rounds only** ([`worker/src/daily.js`](worker/src/daily.js)). The YouTube player shows
   the title, so a Short qualifies only if its title doesn't name the place (the rule-based
-  geocoder finds nothing in it, and the city's name isn't in it). Creator-set recording
-  locations come first; cities the AI found in tags or descriptions fill in.
-- **Same puzzle for everyone**: picked by a random generator seeded with the date, at least
-  1,500 km apart, from the ready-made theme maps already in the cache. No extra YouTube quota;
+  geocoder finds nothing in it, and no place is named in it in any case: "ate this in sydney"
+  is out). Creator-set recording locations come first; cities the AI found in tags or
+  descriptions fill in.
+- **Same-name towns** need backup. The model once read "Liverpool" in a Sydney food video and
+  answered Liverpool, UK; Liverpool is also a suburb of Sydney. Now, when a town's name exists
+  in another country, the rest of the text decides (a place named in that country moves the
+  pin there), and the town only becomes a daily round if the text or the channel's country
+  confirms it. It still shows on the atlas either way.
+- **Same puzzle for everyone**: picked by a random generator seeded with the date, 1,500 km
+  apart where possible (then 800, then 300, so a day still gets five rounds), from the ready-made theme maps already in the cache. No extra YouTube quota;
   the scheduled job builds it once a day.
 - **No peeking**: the puzzle API returns video IDs only; each answer is fetched after the guess.
 - **Private**: no accounts. Progress, streaks and guesses live in the player's browser

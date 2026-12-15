@@ -198,3 +198,18 @@ test('prompt examples are held out: no eval case text appears in the prompt', as
     }
   }
 });
+
+test('same-name towns: the rest of the text or the channel decides the country', async () => {
+  const { checkNamesake } = await import('../worker/src/aigeo.js');
+  const uk = { lat: 53.41, lon: -2.98, label: 'Liverpool, United Kingdom', cc: 'GB', level: 'city' };
+  const moved = checkNamesake(uk, 'kebab crawl in Liverpool | tags: food, sydney eats', null);
+  assert.equal(moved.cc, 'AU', 'text names Sydney: Liverpool, NSW');
+  assert.equal(moved.confirmed, true);
+  assert.equal(checkNamesake(uk, 'kebab crawl in Liverpool', 'GB').confirmed, true, 'British channel');
+  assert.equal(checkNamesake(uk, 'Liverpool, England food tour', 'AU').cc, 'GB', 'text names England');
+  const guess = checkNamesake(uk, 'kebab crawl in Liverpool', null);
+  assert.equal(guess.cc, 'GB', 'no evidence either way: keep the pin');
+  assert.equal(guess.confirmed, false, '...but not certain enough for the daily game');
+  const unique = { lat: 64.15, lon: -21.94, label: 'Reykjavík, Iceland', cc: 'IS', level: 'city' };
+  assert.equal(checkNamesake(unique, 'hot dogs in Reykjavík', null).confirmed, true, 'no other town of that name');
+});

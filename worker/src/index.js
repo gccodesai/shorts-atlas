@@ -178,7 +178,7 @@ export async function ensureDaily(env, deps = {}, date = todayUTC(deps.now?.() ?
   const themeResults = [];
   let fair = 0;
   for (const t of index) {
-    if (fair >= 30 || themeResults.length >= 12) break;
+    if (fair >= 60 || themeResults.length >= 20) break;
     const v = validateQuery(t.q);
     if (!v.ok) continue;
     const hit = await getCached(searchKey(await sha256(v.key + '\n')), { kv: st.kv });

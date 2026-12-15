@@ -76,7 +76,7 @@ export async function searchShorts(query, { apiKey, fetchImpl = fetch, maxResult
     if (todo.length) {
       const { places, failed, stats: aiStats } = await aiGeocode(todo.map((idx) => {
         const s = usable[idx].snippet || {};
-        return { title: s.title, tags: s.tags, description: s.description };
+        return { title: s.title, tags: s.tags, description: s.description, channelCountry: countries.get(s.channelId) };
       }), ai);
       stats.ai = aiStats;
       todo.forEach((idx, k) => {

@@ -6,18 +6,24 @@
 //   tier 0: the creator set a recording location (precision "exact"): the answer is certain;
 //   tier 1: a city found in the tags or description (rules or AI-verified, city level).
 // Tier 0 Shorts are used first.
-// Rounds are spread across the world (at least 1,500 km apart, different places) and chosen
-// with a random generator seeded by the date, so every player gets the same puzzle.
-import { placeFromText, norm } from './geocode.js';
+//   A tier-1 town whose name exists in another country (Liverpool, UK / Liverpool, Sydney)
+//   is used only when something besides the model backs the country: the text or the
+//   channel's country (see checkNamesake in aigeo.js).
+// Rounds are spread across the world (1,500 km apart if possible, then 800, then 300; never
+// the same place) and chosen with a random generator seeded by the date, so every player
+// gets the same puzzle.
+import { placeFromText, countriesNamedIn, norm } from './geocode.js';
+import { namesakes } from './aigeo.js';
 
 export const LAUNCH = '2026-12-16';       // Daily #1
 export const ROUNDS = 5;
 export const MIN_ROUNDS = 3;
 export const DAILY_TTL = 60 * 60 * 24 * 4; // keep a few days, so late players can finish
-const MIN_APART_KM = 1500;
+const SPACING_KM = [1500, 800, 300];
 const YT_ID = /^[\w-]{11}$/;
 
-export const dailyKey = (date) => `daily:v1:${date}`;
+// v2 (2026-12-15): stricter fairness and namesake rules; today's v1 puzzle is rebuilt.
+export const dailyKey = (date) => `daily:v2:${date}`;
 export const todayUTC = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
 export const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 export const puzzleNumber = (date) => Math.round((Date.parse(date) - Date.parse(LAUNCH)) / 86400000) + 1;
@@ -30,6 +36,14 @@ export function fairTier(r) {
     : (r.place.precision === 'ai' || r.place.precision === 'place') && r.place.level === 'city' ? 1 : -1;
   if (tier < 0) return -1;
   if (placeFromText(String(r.title || ''))) return -1;
+  // Any place named in the title, in any case ("ate this in sydney"), gives the answer away,
+  // or contradicts it.
+  if (countriesNamedIn(r.title).size) return -1;
+  if (tier === 1) {
+    const name = String(r.place.label || '').split(',')[0];
+    // Older cached results have no `confirmed` flag: then any namesake disqualifies.
+    if (r.place.confirmed === false || (r.place.confirmed === undefined && namesakes(name, r.place.cc).length)) return -1;
+  }
   // Also reject titles naming the city in lowercase ("pov: 3am in tokyo") or the AI's evidence,
   // compared as whole words.
   const words = (t) => ` ${norm(String(t)).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
@@ -82,12 +96,18 @@ export function buildDaily(date, themeResults) {
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
   pool.sort((a, b) => a.tier - b.tier); // stable: creator-set locations first, shuffled within tiers
+  // Fill five rounds at the widest spacing possible: 1,500 km, then 800, then 300.
   const picked = [];
-  for (const r of pool) {
-    if (picked.length === ROUNDS) break;
-    if (picked.some((p) => km(p.place, r.place) < MIN_APART_KM || p.place.label === r.place.label)) continue;
-    picked.push(r);
+  for (const minKm of SPACING_KM) {
+    for (const r of pool) {
+      if (picked.length === ROUNDS) break;
+      if (picked.includes(r)) continue;
+      if (picked.some((p) => km(p.place, r.place) < minKm || p.place.label === r.place.label)) continue;
+      picked.push(r);
+    }
   }
+  // Keep the tier order (certain answers first) but not the spacing order.
+  picked.sort((a, b) => pool.indexOf(a) - pool.indexOf(b));
   if (picked.length < MIN_ROUNDS) return null;
   return {
     date,
