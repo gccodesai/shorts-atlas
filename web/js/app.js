@@ -70,7 +70,10 @@ function renderThemes(themes, label, { ready = false } = {}) {
 }
 els.form.addEventListener('submit', (e) => { e.preventDefault(); runSearch(els.q.value); });
 
-async function runSearch(raw) {
+// featured: the opening map shown before anyone searches. It fills the map and headline but
+// leaves the search box empty and the address bar unchanged, so it never looks like a search
+// the visitor typed (or gets bookmarked as one).
+async function runSearch(raw, { featured = false } = {}) {
   const v = validateQuery(raw);
   if (!v.ok) { els.error.textContent = v.message; els.q.focus(); return; }
   els.error.textContent = '';
@@ -81,7 +84,8 @@ async function runSearch(raw) {
     state.nextPageToken = DEMO ? null : data.nextPageToken || null;
     setResults(v.query, data.results || []);
     // The address bar always holds a shareable link to this search.
-    history.replaceState(null, '', DEMO ? `?q=${encodeURIComponent(v.query)}` : sharePath(v.query));
+    if (featured) els.status.textContent = `Today's map · ${els.status.textContent}`;
+    else history.replaceState(null, '', DEMO ? `?q=${encodeURIComponent(v.query)}` : sharePath(v.query));
     els.share.hidden = false;
   } catch (err) {
     els.error.textContent = err.message || 'Something went wrong. Please try again.';
@@ -449,15 +453,13 @@ els.share.addEventListener('click', async () => {
 
 const initial = queryFromLocation();
 if (initial) { els.q.value = initial.slice(0, MAX_CHARS); updateCounter(); runSearch(els.q.value); }
-else if (DEMO) { els.q.value = 'street food'; updateCounter(); runSearch('street food'); }
+else if (DEMO) runSearch('street food', { featured: true });
 // Open on a full map: the newest ready-made theme (free: it's cached).
 if (!DEMO) {
   loadTrending().then((themes) => {
     renderThemes(themes, "Today's maps:");
     if (!initial && themes.length && !state.query) {
-      els.q.value = themes[0].q;
-      updateCounter();
-      runSearch(themes[0].q);
+      runSearch(themes[0].q, { featured: true });
     }
   });
 }
