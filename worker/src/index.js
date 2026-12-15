@@ -1,11 +1,16 @@
-// Cloudflare Worker: POST /api/search  {q, pageToken?, turnstileToken?}
-// The only component that holds the YouTube key. Order of checks:
-// method/origin/size -> rate limit -> Turnstile -> guardrails -> cache -> YouTube.
+// Cloudflare Worker
+//   POST /api/search    {q, pageToken?, turnstileToken?}
+//   GET  /api/trending  ready-made theme maps (free to load: always cached)
+//   GET  /api/health    setup check
+//   scheduled           every 2 h: refresh one curated theme map
+// The only component that holds the YouTube key. Order of checks for a search:
+// method/origin/size -> rate limit -> Turnstile -> guardrails -> cache (L1 + KV) -> YouTube.
 import { validateQuery } from './guardrails.js';
 import { searchShorts, QuotaError } from './youtube.js';
 import { DEFAULT_MODEL, DEFAULT_BATCH } from './aigeo.js';
+import { getCached, putCached, searchKey, readTrending, writeTrending, SEARCH_TTL, TRENDING_TTL } from './store.js';
+import { nextTheme } from './trending.js';
 
-const CACHE_TTL_SECONDS = 60 * 60 * 24; // repeat searches cost no quota for a day
 const MAX_BODY_BYTES = 2048;
 const PAGE_TOKEN = /^[A-Za-z0-9_-]{1,128}$/;
 const RATE = { limit: 20, windowMs: 10 * 60 * 1000 }; // per visitor, per Worker instance
@@ -15,7 +20,16 @@ export default {
   async fetch(request, env, ctx) {
     return handle(request, env, ctx);
   },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(warmTrending(env));
+  },
 };
+
+function stores(env, deps) {
+  return { cache: deps.cache ?? globalThis.caches?.default, kv: deps.kv ?? env.CACHE ?? null };
+}
+
+const trendingSummary = (list) => list.slice(0, 12).map(({ q, n, placed, updatedAt }) => ({ q, n, placed, updatedAt }));
 
 export async function handle(request, env, ctx = { waitUntil() {} }, deps = {}) {
   const started = Date.now();
@@ -32,8 +46,14 @@ export async function handle(request, env, ctx = { waitUntil() {} }, deps = {}) 
       aiGeocoder: Boolean(aiOptions(env)),
       aiModel: aiOptions(env)?.model || null,
       geocoderMode: aiOptions(env)?.mode || 'rules',
+      sharedCache: Boolean(env.CACHE),
       allowedOrigins: (env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
     }, 200, cors);
+  }
+  if (url.pathname === '/api/trending' && (request.method === 'GET' || request.method === 'OPTIONS')) {
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    if (!cors['Access-Control-Allow-Origin']) return json({ code: 'origin', message: 'Origin not allowed.' }, 403, cors);
+    return json({ themes: trendingSummary(await readTrending(stores(env, deps))) }, 200, cors);
   }
   if (url.pathname !== '/api/search') return json({ code: 'not_found' }, 404, cors);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
@@ -74,15 +94,12 @@ export async function handle(request, env, ctx = { waitUntil() {} }, deps = {}) 
     return json({ code: 'bad_page', message: 'Bad request.' }, 400, cors);
   }
 
-  const cache = deps.cache ?? globalThis.caches?.default;
-  const cacheKey = new Request(`https://cache.shorts-atlas/v3/${await sha256(v.key + '\n' + (pageToken || ''))}`);
-  if (cache) {
-    const hit = await cache.match(cacheKey);
-    if (hit) {
-      const data = await hit.json();
-      log({ outcome: 'ok', cached: true, n: data.results.length, ms: Date.now() - started });
-      return json({ ...data, cached: true }, 200, cors);
-    }
+  const st = stores(env, deps);
+  const key = searchKey(await sha256(v.key + '\n' + (pageToken || '')));
+  const hit = await getCached(key, st);
+  if (hit) {
+    log({ outcome: 'ok', cached: hit.from, n: hit.data.results.length, ms: Date.now() - started });
+    return json({ ...hit.data, cached: true }, 200, cors);
   }
 
   if (!env.YOUTUBE_API_KEY) return json({ code: 'config', message: 'The search service is not configured.' }, 500, cors);
@@ -91,11 +108,7 @@ export async function handle(request, env, ctx = { waitUntil() {} }, deps = {}) 
       apiKey: env.YOUTUBE_API_KEY, fetchImpl: deps.fetch || fetch, pageToken, ai: deps.ai ?? aiOptions(env),
     });
     const data = { query: v.query, results, nextPageToken, stats: publicStats(stats), fetchedAt: new Date().toISOString() };
-    if (cache) {
-      ctx.waitUntil(cache.put(cacheKey, new Response(JSON.stringify(data), {
-        headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${CACHE_TTL_SECONDS}` },
-      })));
-    }
+    ctx.waitUntil(putCached(key, data, st, SEARCH_TTL));
     log({ outcome: 'ok', cached: false, n: results.length, rules: stats.placedByRules, ai: stats.placedByAI,
       aiTried: stats.ai?.tried ?? 0, aiRejected: stats.ai?.rejected ?? null, aiMs: stats.ai?.ms ?? 0, aiError: stats.ai?.error ?? null,
       ms: Date.now() - started });
@@ -103,10 +116,44 @@ export async function handle(request, env, ctx = { waitUntil() {} }, deps = {}) 
   } catch (e) {
     if (e instanceof QuotaError) {
       log({ outcome: 'quota', ms: Date.now() - started });
-      return json({ code: 'quota', message: "Today's free YouTube quota is used up. Cached searches still work; new ones will be back tomorrow." }, 503, cors);
+      // Fail soft: offer the ready-made maps, which load without quota.
+      const themes = trendingSummary(await readTrending(st).catch(() => []));
+      return json({ code: 'quota', themes,
+        message: "New searches are paused until tomorrow: today's free YouTube quota is used up. The maps under “Ready now” still load instantly." }, 503, cors);
     }
     log({ outcome: 'error', error: String(e?.message || e).slice(0, 120), ms: Date.now() - started });
     return json({ code: 'upstream', message: 'YouTube did not respond. Please try again.' }, 502, cors);
+  }
+}
+
+/**
+ * Scheduled warm-up: refresh ONE curated theme per run, so each run stays inside the free
+ * plan's limits (10 ms CPU, 50 external subrequests) and the day's quota use is predictable
+ * (every 2 hours, see wrangler.toml: 12 of the 100 daily YouTube searches).
+ * The result is stored under the same key a visitor's search uses, so clicking a theme is free.
+ */
+export async function warmTrending(env, deps = {}) {
+  const st = stores(env, deps);
+  if (!st.kv || !env.YOUTUBE_API_KEY) { log({ outcome: 'warm_skipped', reason: !st.kv ? 'no_kv' : 'no_key' }); return null; }
+  const now = deps.now?.() ?? Date.now();
+  const index = await readTrending({ kv: st.kv }, now); // straight from KV, not a stale L1 copy
+  const theme = nextTheme(new Date(now), index);
+  if (!theme) return null;
+  const v = validateQuery(theme.q);
+  if (!v.ok) { log({ outcome: 'warm_skipped', reason: v.code }); return null; }
+  try {
+    const { results, nextPageToken, stats } = await searchShorts(v.query, {
+      apiKey: env.YOUTUBE_API_KEY, fetchImpl: deps.fetch || fetch, ai: deps.ai ?? aiOptions(env),
+    });
+    const data = { query: v.query, results, nextPageToken, stats: publicStats(stats), fetchedAt: new Date(now).toISOString() };
+    await putCached(searchKey(await sha256(v.key + '\n')), data, st, TRENDING_TTL);
+    const entry = { q: v.query, n: results.length, placed: results.filter((r) => r.place).length, updatedAt: new Date(now).toISOString() };
+    await writeTrending([entry, ...index.filter((t) => t.q !== v.query)].slice(0, 60), st);
+    log({ outcome: 'warmed', n: entry.n, placed: entry.placed });
+    return entry;
+  } catch (e) {
+    log({ outcome: e instanceof QuotaError ? 'warm_quota' : 'warm_error', error: String(e?.message || e).slice(0, 120) });
+    return null;
   }
 }
 
@@ -134,7 +181,7 @@ function corsHeaders(origin, env) {
   const allowed = (env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
   const base = { 'Vary': 'Origin', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' };
   if (origin && allowed.includes(origin)) {
-    return { ...base, 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    return { ...base, 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400' };
   }
   return base;

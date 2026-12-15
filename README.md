@@ -201,7 +201,7 @@ percentile of title lengths in a public music dataset)._
 ```bash
 git clone https://github.com/gccodesai/shorts-atlas.git && cd shorts-atlas
 npm install
-npm test                 # 49 tests, offline, fake YouTube API and fake model
+npm test                 # 57 tests, offline, fake YouTube API and fake model
 npm run serve            # http://localhost:8080 (demo mode: sample places, no API key needed)
 ```
 
@@ -229,19 +229,40 @@ npx wrangler dev --var ALLOWED_ORIGINS:http://localhost:8080 --var YOUTUBE_API_K
 5. **(Optional) Turnstile:** create a free widget for your Pages domain, put the site key in
    `web/config.js` and add a `TURNSTILE_SECRET` secret to the Worker.
 
+### Built for a traffic spike, still at $0
+
+The scarce resource is YouTube's free quota: about 100 new searches a day. So:
+
+- **Searches are paid for once, worldwide.** Results go into a two-level cache: Cloudflare's
+  per-location Cache API (free, unlimited) in front of one global Workers KV store (free: 100k
+  reads, 1k writes a day). Keys are SHA-256 hashes of the query, never the text.
+- **Today's maps.** A scheduled job runs every 2 hours and refreshes *one* curated theme
+  ([`worker/src/trending.js`](worker/src/trending.js), with seasonal ones like "christmas lights"
+  only in season). That's 12 of the 100 daily searches, and one theme per run keeps each run within
+  the free plan's 10 ms CPU and 50-subrequest limits. Themes are stored under the same key a
+  visitor's search uses, so the page opens on a full map and clicking a theme costs nothing.
+- **No dead end when the quota runs out.** The API answers with the ready-made maps, and the
+  page shows them as "Ready now" instead of an error. The theme list is curated: visitors'
+  searches are never shown to anyone else.
+- **Cookie-free visitor counts** (Cloudflare Web Analytics) are allowed by the page's security
+  headers when switched on for the Pages project.
+
 **Free-tier budget:** YouTube allows 100 search calls a day by default. Each search returns up to
 50 Shorts (fewer after dropping non-embeddable or over-3-minute videos). **Load more** fetches the
 next 50 only when someone asks, so quota is spent on demand; every page is cached, so repeats are
 free. When the quota runs out the page says so plainly, and cached searches keep working.
 
 **Setup check:** `GET /api/health` on the Worker shows whether the YouTube key is set (never its
-value) and which sites may call the API.
+value), whether the shared cache is connected (`sharedCache`) and which sites may call the API.
+`GET /api/trending` lists the ready-made maps.
 
 ## Project structure
 
 ```
 worker/src/
-  index.js        # request handling: origin, size, rate limit, Turnstile, cache, errors
+  index.js        # request handling: origin, size, rate limit, Turnstile, cache, errors; scheduled warm-up
+  store.js        # two-level cache (Cache API + Workers KV) and the "Today's maps" list
+  trending.js     # curated themes for the scheduled warm-up
   guardrails.js   # input checks, shared with the browser
   youtube.js      # 3-call YouTube client, Shorts filter (≤ 3 min, embeddable)
   geocode.js      # recording location → place name → channel country
@@ -261,7 +282,9 @@ tests/            # node:test, no network, fake YouTube and fake model
 ## Roadmap
 
 - [ ] Derive the length cap from title-length data
-- [ ] Shareable result links with a preview image
+- [x] Survive a traffic spike: global KV cache, scheduled theme maps, "Ready now" fallback
+- [ ] Per-search share cards (a preview image of that search's map)
+- [ ] Daily "guess where this was filmed" game with a shareable score
 - [x] LLM geocoder for titles the gazetteer misses, measured against the rule-based one
 - [x] Choose the geocoder mode from evals (run 2: ai-verified)
 - [x] Choose 8B vs 70B from run 3: 8B (91% vs 100% useful pins at 1/7 the Neurons and 1/5 the latency)

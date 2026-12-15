@@ -2,6 +2,15 @@ name = "shorts-atlas-api"
 main = "worker/src/index.js"
 compatibility_date = "2026-11-01"
 
+# Shared search cache and the "Today's maps" list (Workers KV, free tier).
+# No id needed: Wrangler creates the namespace on the first deploy (automatic provisioning).
+[[kv_namespaces]]
+binding = "CACHE"
+
+# Every 2 hours (UTC), refresh one curated theme map: 12 of the 100 daily YouTube searches.
+[triggers]
+crons = ["17 */2 * * *"]
+
 # Workers AI, for the AI geocoder (free daily allowance; no key needed).
 [ai]
 binding = "AI"

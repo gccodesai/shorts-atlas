@@ -24,11 +24,48 @@ function updateCounter() {
   els.counter.classList.toggle('near', n >= MAX_CHARS - 8);
 }
 els.q.addEventListener('input', () => { updateCounter(); els.error.textContent = ''; });
-document.querySelectorAll('.try').forEach((b) => b.addEventListener('click', () => {
+// Theme chips ("Try:" / "Today's maps:"). One listener, so re-rendered chips keep working.
+document.getElementById('try-list').addEventListener('click', (e) => {
+  const b = e.target.closest('.try');
+  if (!b) return;
   els.q.value = b.dataset.q;
   updateCounter();
   els.form.requestSubmit();
-}));
+});
+
+// Ready-made maps, refreshed every 2 hours by the API's scheduled job. They load from the
+// cache, so clicking one never spends the day's YouTube quota.
+const TRENDING_URL = CONFIG.apiUrl ? CONFIG.apiUrl.replace(/\/api\/search$/, '/api/trending') : '';
+
+async function loadTrending() {
+  if (!TRENDING_URL) return [];
+  try {
+    const res = await fetch(TRENDING_URL, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data.themes) ? data.themes.filter((t) => t && typeof t.q === 'string' && validateQuery(t.q).ok) : [];
+  } catch {
+    return [];
+  }
+}
+
+function renderThemes(themes, label, { ready = false } = {}) {
+  if (!themes.length) return;
+  const list = document.getElementById('try-list');
+  const nodes = [];
+  themes.slice(0, 6).forEach((t, i) => {
+    if (i) nodes.push(document.createTextNode(' · '));
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'try';
+    b.dataset.q = t.q;
+    b.textContent = t.q;
+    nodes.push(b);
+  });
+  list.replaceChildren(...nodes);
+  document.getElementById('try-label').textContent = label;
+  document.getElementById('try-row').classList.toggle('ready', ready);
+}
 els.form.addEventListener('submit', (e) => { e.preventDefault(); runSearch(els.q.value); });
 
 async function runSearch(raw) {
@@ -47,6 +84,8 @@ async function runSearch(raw) {
   } catch (err) {
     els.error.textContent = err.message || 'Something went wrong. Please try again.';
     els.status.textContent = '';
+    // Out of quota: point at the maps that are ready now instead of a dead end.
+    if (err.themes?.length) renderThemes(err.themes, 'Ready now:', { ready: true });
   } finally {
     els.go.disabled = false;
     if (turnstileId !== null && window.turnstile) window.turnstile.reset(turnstileId);
@@ -69,7 +108,11 @@ async function apiSearch(q, pageToken = null) {
     throw new Error('Could not reach the search service. Check your connection and try again.');
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.message || 'The search failed. Please try again.');
+  if (!res.ok) {
+    const err = new Error(data.message || 'The search failed. Please try again.');
+    if (Array.isArray(data.themes)) err.themes = data.themes.filter((t) => t && typeof t.q === 'string' && validateQuery(t.q).ok);
+    throw err;
+  }
   return data;
 }
 
@@ -380,3 +423,14 @@ initMap();
 const initial = new URLSearchParams(location.search).get('q');
 if (initial) { els.q.value = initial.slice(0, MAX_CHARS); updateCounter(); runSearch(els.q.value); }
 else if (DEMO) { els.q.value = 'street food'; updateCounter(); runSearch('street food'); }
+// Open on a full map: the newest ready-made theme (free: it's cached).
+if (!DEMO) {
+  loadTrending().then((themes) => {
+    renderThemes(themes, "Today's maps:");
+    if (!initial && themes.length && !state.query) {
+      els.q.value = themes[0].q;
+      updateCounter();
+      runSearch(themes[0].q);
+    }
+  });
+}
