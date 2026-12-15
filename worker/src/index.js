@@ -2,6 +2,8 @@
 //   POST /api/search    {q, pageToken?, turnstileToken?}
 //   GET  /api/trending  ready-made theme maps (free to load: always cached)
 //   GET  /api/card?q=   1200x630 PNG share card of a search's map (cached results only)
+//   GET  /api/daily     today's "where was this filmed?" puzzle (videos only, no answers)
+//   POST /api/daily/answer {date, round}  one round's answer, after the player guesses
 //   GET  /api/health    setup check
 //   scheduled           every 2 h: refresh one curated theme map
 // The only component that holds the YouTube key. Order of checks for a search:
@@ -12,6 +14,7 @@ import { DEFAULT_MODEL, DEFAULT_BATCH } from './aigeo.js';
 import { getCached, putCached, searchKey, readTrending, writeTrending, SEARCH_TTL, TRENDING_TTL } from './store.js';
 import { nextTheme } from './trending.js';
 import { renderCard } from './card.js';
+import { buildDaily, publicPuzzle, answer, dailyKey, todayUTC, isDate, isFair, DAILY_TTL } from './daily.js';
 
 const CARD_TTL = 60 * 60; // crawlers and the per-location cache keep a card for an hour
 
@@ -25,7 +28,7 @@ export default {
     return handle(request, env, ctx);
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(warmTrending(env));
+    ctx.waitUntil(warmTrending(env).then(() => ensureDaily(env)));
   },
 };
 
@@ -60,6 +63,7 @@ export async function handle(request, env, ctx = { waitUntil() {} }, deps = {}) 
     return json({ themes: trendingSummary(await readTrending(stores(env, deps))) }, 200, cors);
   }
   if (url.pathname === '/api/card' && request.method === 'GET') return card(url, env, ctx, deps);
+  if (url.pathname === '/api/daily' || url.pathname === '/api/daily/answer') return daily(request, url, env, cors, deps);
   if (url.pathname !== '/api/search') return json({ code: 'not_found' }, 404, cors);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
   if (request.method !== 'POST') return json({ code: 'method' }, 405, cors);
@@ -160,6 +164,71 @@ export async function warmTrending(env, deps = {}) {
     log({ outcome: e instanceof QuotaError ? 'warm_quota' : 'warm_error', error: String(e?.message || e).slice(0, 120) });
     return null;
   }
+}
+
+/** Today's puzzle, built once a day from the cached theme maps (no YouTube quota). */
+export async function ensureDaily(env, deps = {}, date = todayUTC(deps.now?.() ?? Date.now())) {
+  const st = stores(env, deps);
+  if (!st.kv) return null;
+  const existing = await getCached(dailyKey(date), st);
+  if (existing) return existing.data;
+  const index = await readTrending({ kv: st.kv }, deps.now?.() ?? Date.now());
+  // Newest themes first, and stop once there are plenty of fair Shorts: parsing every cached
+  // map would risk the free plan's 10 ms CPU limit.
+  const themeResults = [];
+  let fair = 0;
+  for (const t of index) {
+    if (fair >= 30 || themeResults.length >= 12) break;
+    const v = validateQuery(t.q);
+    if (!v.ok) continue;
+    const hit = await getCached(searchKey(await sha256(v.key + '\n')), { kv: st.kv });
+    if (!hit) continue;
+    themeResults.push({ q: v.query, results: hit.data.results });
+    fair += hit.data.results.filter(isFair).length;
+  }
+  const puzzle = buildDaily(date, themeResults);
+  if (!puzzle) { log({ outcome: 'daily_not_enough', themes: themeResults.length }); return null; }
+  await putCached(dailyKey(date), puzzle, st, DAILY_TTL);
+  log({ outcome: 'daily_built', rounds: puzzle.rounds.length });
+  return puzzle;
+}
+
+async function daily(request, url, env, cors, deps) {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  if (!cors['Access-Control-Allow-Origin']) return json({ code: 'origin', message: 'Origin not allowed.' }, 403, cors);
+  const today = todayUTC(deps.now?.() ?? Date.now());
+  const st = stores(env, deps);
+
+  if (url.pathname === '/api/daily' && request.method === 'GET') {
+    const date = url.searchParams.get('date') || today;
+    // Today, or the last few days (to finish a puzzle started before midnight UTC). No future puzzles.
+    if (!isDate(date) || date > today || Date.parse(today) - Date.parse(date) > 3 * 86400000) {
+      return json({ code: 'bad_date', message: 'No puzzle for that day.' }, 400, cors);
+    }
+    const hit = await getCached(dailyKey(date), st);
+    const puzzle = hit?.data || (date === today ? await ensureDaily(env, deps, date) : null);
+    if (!puzzle) return json({ code: 'no_puzzle', message: "Today's puzzle isn't ready yet. Check back in a couple of hours." }, 404, cors);
+    return json(publicPuzzle(puzzle), 200, cors);
+  }
+
+  if (url.pathname === '/api/daily/answer' && request.method === 'POST') {
+    let body;
+    try {
+      const text = await request.text();
+      if (text.length > 256) return json({ code: 'too_large' }, 413, cors);
+      body = JSON.parse(text);
+    } catch {
+      return json({ code: 'bad_json', message: 'Bad request.' }, 400, cors);
+    }
+    if (!isDate(body?.date) || !Number.isInteger(body?.round) || body.round < 0 || body.round > 9) {
+      return json({ code: 'bad_request', message: 'Bad request.' }, 400, cors);
+    }
+    const hit = await getCached(dailyKey(body.date), st);
+    const a = hit ? answer(hit.data, body.round) : null;
+    if (!a) return json({ code: 'not_found', message: 'No such round.' }, 404, cors);
+    return json(a, 200, cors);
+  }
+  return json({ code: 'method' }, 405, cors);
 }
 
 /**

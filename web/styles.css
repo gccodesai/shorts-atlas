@@ -100,3 +100,61 @@ h2 { margin: 0; font-family: Bricolage, Inter, sans-serif; font-weight: 600; fon
   .demo-banner { white-space: normal; width: calc(100% - 24px); text-align: center; top: 56px; }
 }
 @media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+
+/* ---------- header link to the daily game ---------- */
+.brand-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+a.brand { text-decoration: none; }
+.daily-link { font-size: 13px; font-weight: 600; color: var(--text); text-decoration: none; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--raised); }
+.daily-link:hover { border-color: var(--accent); color: var(--text); }
+
+/* ---------- daily game ---------- */
+.daily .top { align-items: flex-end; }
+.daily-tag { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-ink); background: var(--accent); padding: 4px 10px; border-radius: 999px; }
+.daily-sub { margin: 4px 0 0; color: var(--muted); max-width: 58ch; }
+.scoreboard { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
+.scoreboard #round-label { margin-right: 10px; color: var(--soft); font-weight: 600; }
+.scoreboard b { font-family: Bricolage, Inter, sans-serif; font-weight: 800; font-size: 40px; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
+.of { color: var(--muted); }
+.game { display: grid; grid-template-columns: minmax(240px, 340px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.game[hidden], .done[hidden], .result[hidden], .guess-bar[hidden] { display: none; }
+.player { width: 100%; aspect-ratio: 9 / 16; border-radius: 18px; overflow: hidden; background: var(--land); }
+.player iframe { width: 100%; height: 100%; border: 0; display: block; }
+.guess-wrap { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.game-map-wrap { height: min(68vh, 600px); }
+.crosshair { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); pointer-events: none; opacity: .55; }
+.crosshair::before, .crosshair::after { content: ""; position: absolute; background: var(--text); }
+.crosshair::before { left: 10px; top: 0; width: 2px; height: 22px; }
+.crosshair::after { top: 10px; left: 0; height: 2px; width: 22px; }
+.guess-bar, .result { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 16px 20px; border-radius: 18px; background: var(--panel); }
+.hint { margin: 0; color: var(--soft); font-size: 15px; }
+.guess-actions, .done-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.primary, .secondary { min-height: 48px; padding: 0 22px; border-radius: 999px; font-size: 15px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; text-decoration: none; }
+.primary { border: 0; background: var(--accent); color: var(--accent-ink); }
+.primary:disabled { opacity: .45; cursor: not-allowed; }
+.secondary { border: 2px solid var(--line); background: transparent; color: var(--text); }
+.secondary:hover { border-color: var(--accent); color: var(--text); }
+.result { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.result p { margin: 0; grid-column: 1; }
+.result #next { grid-column: 2; grid-row: 1 / span 3; }
+.result-score b { font-family: Bricolage, Inter, sans-serif; font-size: 28px; font-weight: 800; }
+.result-score span { color: var(--soft); }
+.result-place b { color: var(--link); }
+.result-title { color: var(--muted); font-size: 14px; }
+.done { display: flex; flex-direction: column; gap: 14px; padding: 32px; border-radius: 24px; background: var(--panel); }
+.done-kicker { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--link); }
+.done h2 { font-family: Bricolage, Inter, sans-serif; font-weight: 800; font-size: clamp(44px, 7vw, 72px); line-height: 1; }
+.done h2 .of { font-size: .45em; }
+.done-grid { margin: 0; font-size: 40px; letter-spacing: 4px; }
+.done-streak { margin: 0; color: var(--soft); }
+.done-rounds { margin: 6px 0 0; padding-left: 20px; color: var(--soft); display: grid; gap: 4px; }
+.small { margin: 0; font-size: 12px; color: var(--muted); }
+.daily-error:empty { display: none; }
+
+@media (max-width: 760px) {
+  .game { grid-template-columns: 1fr; }
+  .player { max-width: 280px; margin: 0 auto; }
+  .game-map-wrap { height: 380px; }
+  .result { grid-template-columns: 1fr; }
+  .result #next { grid-column: 1; grid-row: auto; }
+  .done { padding: 22px; }
+}
