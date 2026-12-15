@@ -13,7 +13,7 @@
 <meta property="og:description" content="Type a word, song or theme and see YouTube Shorts about it on a world map, placed by an AI that must quote its evidence. An AI app prototype by Gaurav Chadha.">
 <meta property="og:image" content="https://shorts-atlas.pages.dev/og-image.png">
 <meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="627">
+<meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Shorts Atlas: world map with pins where sample videos were filmed">
 <meta name="author" content="Gaurav Chadha">
 <meta name="twitter:card" content="summary_large_image">
@@ -26,24 +26,26 @@
 </head>
 <body>
 <div class="page">
-  <header class="top">
-    <div class="intro">
-      <div class="brand-row">
-        <span class="brand">Shorts Atlas</span>
-        <a class="daily-link" href="/daily/">Play today's Daily: where was this filmed? →</a>
-      </div>
+  <header class="nav">
+    <a class="wordmark" href="/"><span class="mark-dot" aria-hidden="true"></span>Shorts Atlas</a>
+    <nav aria-label="Sections">
+      <a href="/" aria-current="page">Atlas</a>
+      <a href="/daily/">Daily</a>
+      <a href="https://github.com/gccodesai/shorts-atlas#readme">About</a>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <div class="hero-text">
+      <p id="map-status" class="eyebrow" aria-live="polite"></p>
       <h1 id="headline">What is the world filming?</h1>
-      <button type="button" id="share" class="share" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"/></svg>
-        <span id="share-label">Share this map</span>
-      </button>
     </div>
     <form id="search" class="search" novalidate>
-      <label for="q">Type a word, song title or theme</label>
+      <label for="q">Search a word, song title or theme</label>
       <div class="search-row">
         <input id="q" name="q" type="text" maxlength="64" autocomplete="off" spellcheck="false"
                aria-describedby="q-hint q-error" placeholder="street food">
-        <button id="go" type="submit">Go</button>
+        <button id="go" type="submit">Search</button>
       </div>
       <div class="search-meta" id="q-hint">
         <span id="try-row"><span id="try-label">Try:</span>
@@ -57,24 +59,24 @@
       <p id="q-error" class="error" role="alert"></p>
       <div id="turnstile" class="turnstile"></div>
     </form>
-  </header>
+  </section>
 
   <section class="map-wrap" aria-label="Map of Shorts">
     <div id="map" class="map"></div>
     <div class="legend" aria-hidden="true">
-      <span><i class="dot exact"></i>Exact</span>
-      <span><i class="dot place"></i>Place name</span>
-      <span><i class="dot country"></i>Country</span>
+      <span><i class="dot exact"></i>exact</span>
+      <span><i class="dot place"></i>place name</span>
+      <span><i class="dot country"></i>country</span>
       <span><i class="dot ai"></i>AI-inferred</span>
     </div>
-    <p id="map-status" class="map-status" aria-live="polite"></p>
-    <p id="demo-banner" class="demo-banner" hidden>Demo mode: sample places, no real videos. Connect the API to search YouTube.</p>
+    <p id="demo-banner" class="demo-banner" hidden>Demo mode: sample places, no real videos.</p>
   </section>
 
   <section class="strip-wrap" aria-labelledby="strip-title">
     <div class="strip-head">
-      <h2 id="strip-title">Pick a Short and the map follows</h2>
+      <h2 id="strip-title">Shorts</h2>
       <span id="strip-count"></span>
+      <button type="button" id="share" class="share" hidden><span id="share-label">Share this map</span><span aria-hidden="true">↗</span></button>
     </div>
     <div id="strip" class="strip" role="list"></div>
     <p id="empty" class="empty">Search for something to fill the strip.</p>

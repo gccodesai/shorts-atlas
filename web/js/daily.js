@@ -1,7 +1,7 @@
 // Shorts Atlas Daily: watch a Short, guess on the map where it was filmed.
 // Progress, streaks and guesses live only in this browser (localStorage); the API is asked
 // for one round's answer only after the player has locked in a guess.
-import { darken } from './mapstyle.js';
+import { paperStyle } from './mapstyle.js';
 import { km, points, emoji, formatKm, shareText, pts, MAX_POINTS } from './daily-score.js';
 
 const CONFIG = window.SHORTS_ATLAS_CONFIG || {};
@@ -52,12 +52,12 @@ function initMap() {
   map.addControl(new window.maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   map.touchZoomRotate.disableRotation();
   map.on('load', () => {
-    darken(map);
+    paperStyle(map);
     const empty = { type: 'FeatureCollection', features: [] };
     for (const id of ['line', 'answers', 'guesses']) map.addSource(id, { type: 'geojson', data: empty });
-    map.addLayer({ id: 'line', type: 'line', source: 'line', paint: { 'line-color': '#F4EEE6', 'line-width': 2, 'line-dasharray': [2, 2] } });
-    map.addLayer({ id: 'answers', type: 'circle', source: 'answers', paint: { 'circle-radius': 9, 'circle-color': '#FF6B4A', 'circle-stroke-color': '#141210', 'circle-stroke-width': 2 } });
-    map.addLayer({ id: 'guesses', type: 'circle', source: 'guesses', paint: { 'circle-radius': 8, 'circle-color': '#141210', 'circle-stroke-color': '#F4EEE6', 'circle-stroke-width': 3 } });
+    map.addLayer({ id: 'line', type: 'line', source: 'line', paint: { 'line-color': '#141414', 'line-width': 1.5, 'line-dasharray': [2, 2] } });
+    map.addLayer({ id: 'answers', type: 'circle', source: 'answers', paint: { 'circle-radius': 7, 'circle-color': '#F05A3B', 'circle-stroke-color': 'rgba(240,90,59,0.25)', 'circle-stroke-width': 6 } });
+    map.addLayer({ id: 'guesses', type: 'circle', source: 'guesses', paint: { 'circle-radius': 7, 'circle-color': '#FAFAF7', 'circle-stroke-color': '#141414', 'circle-stroke-width': 2.5 } });
     map.on('click', (e) => placeGuess({ lat: e.lngLat.lat, lon: wrap(e.lngLat.lng) }));
     mapReady = true;
     if (puzzle) renderState();

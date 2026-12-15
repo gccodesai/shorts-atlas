@@ -27,25 +27,28 @@ W, H = 1200, 630
 SS = 2  # supersampling for the background
 BAND = 8  # rows per pre-compressed strip
 
-BG = (0x14, 0x12, 0x10)
-OCEAN = (0x1B, 0x18, 0x15)
-LAND = (0x2C, 0x26, 0x22)
-BORDER = (0x3A, 0x33, 0x2D)
-CREAM = (0xF4, 0xEE, 0xE6)
-CORAL = (0xFF, 0x6B, 0x4A)
-CORAL_LABEL = (0xFF, 0x8A, 0x6E)
-MUTED = (0xB5, 0xAB, 0xA0)
-LILAC = (0xC4, 0xB5, 0xFD)
+# "Paper" palette, matching the site.
+BG = (0xFA, 0xFA, 0xF7)      # page and sea
+OCEAN = BG
+LAND = (0xEC, 0xE9, 0xE3)
+BORDER = (0xD9, 0xD5, 0xCD)  # country borders
+FRAME = (0xE8, 0xE5, 0xDF)   # hairline around the map
+INK = (0x14, 0x14, 0x14)
+CORAL = (0xF0, 0x5A, 0x3B)
+MUTED = (0x6E, 0x6A, 0x63)
+GREY = (0x8C, 0x87, 0x7E)
+VIOLET = (0x5B, 0x4B, 0xDB)
 
-# Map window: latitude 80 N to 58 S, centred, filling the lower part of the card.
-MAP_Y0, MAP_Y1 = 236, H
-LAT0, LAT1 = 80.0, -58.0
-S = (MAP_Y1 - MAP_Y0) / (LAT0 - LAT1)          # px per degree
-MAP_W = 360 * S
-MAP_X0 = (W - MAP_W) / 2
+# Map: a rounded box filling the lower card; the world is scaled to the box's width and
+# cropped to latitudes 76 N .. ~44 S (where nearly all Shorts are).
+BOX = (40, 228, W - 40, H - 40)   # x0, y0, x1, y1
+MAP_Y0, MAP_Y1 = BOX[1], BOX[3]
+S = (BOX[2] - BOX[0]) / 360.0     # px per degree
+LAT0 = 76.0
+MAP_X0 = BOX[0]
 
-QUERY = {'x': 58, 'baseline': 212, 'maxW': W - 58 * 2}
-STATS = {'right': W - 60, 'baseline': 50}
+QUERY = {'x': 56, 'baseline': 198, 'maxW': W - 56 * 2}
+STATS = {'right': W - 56, 'baseline': 52}
 
 
 def ttf(woff2):
@@ -77,7 +80,6 @@ def rings(geom):
 def draw_background(land_geojson):
     img = Image.new('RGB', (W * SS, H * SS), BG)
     d = ImageDraw.Draw(img)
-    d.rectangle([0, MAP_Y0 * SS, W * SS, H * SS], fill=OCEAN)
     for feat in land_geojson['features']:
         for ring in rings(feat['geometry']):
             lons = [p[0] for p in ring]
@@ -89,19 +91,16 @@ def draw_background(land_geojson):
             for sh in shifts:
                 pts = [tuple(c * SS for c in project(p[0] + sh, p[1])) for p in ring]
                 d.polygon(pts, fill=LAND, outline=BORDER, width=SS)
-    d.rectangle([0, 0, W * SS, MAP_Y0 * SS - 1], fill=BG)  # keep the text band clean
+    # Keep only the inside of the rounded map box, then draw its hairline frame.
+    mask = Image.new('L', img.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle([c * SS for c in BOX], radius=20 * SS, fill=255)
+    img = Image.composite(img, Image.new('RGB', img.size, BG), mask)
+    ImageDraw.Draw(img).rounded_rectangle([c * SS for c in BOX], radius=20 * SS, outline=FRAME, width=SS)
     img = img.resize((W, H), Image.LANCZOS)
 
     d = ImageDraw.Draw(img)
-    label = font('inter-latin-600-normal.woff2', 19)
-    x = 60
-    for ch in 'SHORTS ATLAS':
-        d.text((x, 50), ch, font=label, fill=CORAL_LABEL, anchor='ls')
-        x += label.getlength(ch) + 2.2
-    head = font('bricolage-grotesque-latin-800-normal.woff2', 58)
-    d.text((56, 128), 'Where is the world filming', font=head, fill=CREAM, anchor='ls')
-    foot = font('inter-latin-500-normal.woff2', 17)
-    d.text((W - 60, H - 22), 'shorts-atlas.pages.dev', font=foot, fill=MUTED, anchor='rs')
+    d.text((76, 48), 'Shorts Atlas', font=font('geist-sans-latin-600-normal.woff2', 19), fill=INK, anchor='ls')
+    d.text((54, 128), 'Where is the world filming', font=font('geist-sans-latin-500-normal.woff2', 60), fill=INK, anchor='ls')
     return img
 
 
@@ -148,25 +147,25 @@ def main(land_path):
 
     ramps = {
         'query': ramp(BG, CORAL), 'stats': ramp(BG, MUTED),
-        'coral': [ramp(OCEAN, CORAL), ramp(LAND, CORAL)],
-        'lilac': [ramp(OCEAN, LILAC), ramp(LAND, LILAC)],
-        'muted': [ramp(OCEAN, MUTED), ramp(LAND, MUTED)],
+        'ink': [ramp(OCEAN, INK), ramp(LAND, INK)],
+        'violet': [ramp(OCEAN, VIOLET), ramp(LAND, VIOLET)],
+        'muted': [ramp(OCEAN, GREY), ramp(LAND, GREY)],
     }
     full = base_pal + ramps['query'] + ramps['stats']
-    for k in ('coral', 'lilac', 'muted'):
+    for k in ('ink', 'violet', 'muted'):
         full += ramps[k][0] + ramps[k][1]
     assert len(full) == 256
-    starts = {'query': 128, 'stats': 144, 'coral': [160, 176], 'lilac': [192, 208], 'muted': [224, 240]}
+    starts = {'query': 128, 'stats': 144, 'ink': [160, 176], 'violet': [192, 208], 'muted': [224, 240]}
 
-    # 0 = sits on ocean (or the dark band), 1 = on land / borders / anything lighter.
-    def lum(c): return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
-    mid = (lum(OCEAN) + lum(LAND)) / 2
-    base_class = bytes(0 if lum(c) < mid else 1 for c in base_pal)
+    # 0 = sits on sea/paper, 1 = on land, borders or anything else: whichever colour is nearer.
+    def dist(a, b): return sum((x - y) ** 2 for x, y in zip(a, b))
+    base_class = bytes(0 if dist(c, OCEAN) <= dist(c, LAND) else 1 for c in base_pal)
 
     fonts, glyph_bytes = {}, bytearray()
-    for key, name, size in [('q1', 'bricolage-grotesque-latin-800-normal.woff2', 64),
-                            ('q2', 'bricolage-grotesque-latin-800-normal.woff2', 42),
-                            ('s', 'inter-latin-500-normal.woff2', 21)]:
+    for key, name, size in [('q1', 'geist-sans-latin-500-normal.woff2', 60),
+                            ('q2', 'geist-sans-latin-500-normal.woff2', 40),
+                            ('s', 'geist-mono-latin-400-normal.woff2', 15),
+                            ('f', 'geist-sans-latin-400-normal.woff2', 16)]:
         meta, data = glyph_set(font(name, size))
         for g in meta.values():
             g[5] += len(glyph_bytes)
@@ -197,7 +196,8 @@ def main(land_path):
     b64 = lambda b: base64.b64encode(b).decode()
     card = {
         'w': W, 'h': H,
-        'map': {'x0': MAP_X0, 'y0': MAP_Y0, 'y1': MAP_Y1, 's': S, 'lat0': LAT0},
+        'brandDot': {'x': 61, 'y': 41.5, 'r': 5},
+        'map': {'x0': MAP_X0, 'y0': MAP_Y0, 'y1': MAP_Y1, 'xMin': BOX[0] + 4, 'xMax': BOX[2] - 4, 's': S, 'lat0': LAT0},
         'query': QUERY, 'stats': STATS, 'starts': starts,
         'palette': b64(bytes(sum(full, ()))),
         'baseClass': b64(base_class),

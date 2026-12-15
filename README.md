@@ -346,9 +346,10 @@ tests/            # node:test, no network, fake YouTube and fake model
 - [ ] Budget-aware cascade: 70B while the day's free Neurons last, then 8B
 - [ ] A second eval set sampled from real searches, labelled by hand
 - [ ] Instagram Reels as a second source, if Meta approves API access
+- [x] Minimal "Paper" redesign: light, one accent colour, Geist type; share cards match
 
 ## Credits & license
 
 Video data: YouTube Data API. AI: Cloudflare Workers AI (Llama 3.1 8B). Map: [OpenFreeMap](https://openfreemap.org), © OpenMapTiles,
 © OpenStreetMap contributors. Places: GeoNames (CC BY 4.0) via `all-the-cities` and
-`world-countries`. Map library: MapLibre GL (BSD-3). Code: MIT.
+`world-countries`. Map library: MapLibre GL (BSD-3). Type: Geist and Geist Mono (SIL OFL 1.1), self-hosted. Code: MIT.

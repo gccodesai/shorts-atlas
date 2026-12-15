@@ -108,7 +108,7 @@ function drawText(cv, fontKey, text, x, baseline, rampStart) {
   }
 }
 
-const PIN_COLOUR = { exact: 'coral', place: 'coral', ai: 'lilac', country: 'muted' };
+const PIN_COLOUR = { exact: 'ink', place: 'ink', ai: 'violet', country: 'muted' };
 const RAMP_OF = (() => {
   // palette index -> {colour, cls, level} for indexes inside the pin ramps
   const m = new Map();
@@ -123,15 +123,29 @@ const RAMP_OF = (() => {
   return m;
 })();
 
+// The brand dot in the text band, drawn at render time so its coral is exact (the 128-colour
+// background palette has no room for a 10 px dot). Uses the query ramp: coral over paper.
+function drawBrandDot(cv, x, y, r) {
+  const start = CARD.starts.query;
+  for (let yy = Math.floor(y - r - 1); yy <= Math.ceil(y + r + 1); yy++) {
+    cv.touch(yy);
+    for (let xx = Math.floor(x - r - 1); xx <= Math.ceil(x + r + 1); xx++) {
+      const cover = Math.min(1, Math.max(0, r + 0.5 - Math.hypot(xx + 0.5 - x, yy + 0.5 - y)));
+      const level = Math.round(cover * LEVELS);
+      if (level) cv.px[yy * CARD.w + xx] = start + level;
+    }
+  }
+}
+
 function drawPin(cv, x, y, colour, r = 5.5) {
   const { a, px } = cv;
   const { w: W, map } = CARD;
   const [oceanStart, landStart] = CARD.starts[colour];
   for (let yy = Math.floor(y - r - 1); yy <= Math.ceil(y + r + 1); yy++) {
-    if (yy < map.y0 || yy >= map.y1) continue;
+    if (yy < map.y0 + 4 || yy >= map.y1 - 4) continue; // stay inside the map frame
     cv.touch(yy);
     for (let xx = Math.floor(x - r - 1); xx <= Math.ceil(x + r + 1); xx++) {
-      if (xx < 0 || xx >= W) continue;
+      if (xx < map.xMin || xx >= map.xMax) continue;
       const d = Math.hypot(xx + 0.5 - x, yy + 0.5 - y);
       const cover = Math.min(1, Math.max(0, r + 0.5 - d));
       const level = Math.round(cover * LEVELS);
@@ -157,11 +171,11 @@ export function project(lon, lat) {
   return [map.x0 + (lon + 180) * map.s, map.y0 + (map.lat0 - lat) * map.s];
 }
 
-/** Fit “query” into the line: big font, else smaller, else truncated with an ellipsis. */
+/** Fit “query?” into the line: big font, else smaller, else truncated with an ellipsis. */
 export function fitQuery(query) {
   const max = CARD.query.maxW;
   for (const key of ['q1', 'q2']) {
-    const t = `“${query}”`;
+    const t = `${query}?`;
     const w = measure(key, t);
     if (w === null) return null; // a character we have no glyph for (e.g. 東京): no text line
     if (w <= max) return { key, text: t };
@@ -169,7 +183,7 @@ export function fitQuery(query) {
   const chars = [...query];
   while (chars.length > 1) {
     chars.pop();
-    const t = `“${chars.join('').trimEnd()}…”`;
+    const t = `${chars.join('').trimEnd()}…?`;
     if (measure('q2', t) <= max) return { key: 'q2', text: t };
   }
   return null;
@@ -184,11 +198,12 @@ export async function renderCard(query, results) {
   const cv = new Canvas(assets());
 
   // A query in a script we have no glyphs for (e.g. 東京) still gets a complete headline.
+  drawBrandDot(cv, CARD.brandDot.x, CARD.brandDot.y, CARD.brandDot.r);
   const fitted = (query && fitQuery(query)) || { key: 'q1', text: 'right now?' };
   drawText(cv, fitted.key, fitted.text, CARD.query.x, CARD.query.baseline, CARD.starts.query);
 
   const placed = (results || []).filter((r) => r?.place && Number.isFinite(r.place.lat) && Number.isFinite(r.place.lon));
-  const stats = results ? `${results.length} Shorts · ${placed.length} on the map` : 'Explore it on the map';
+  const stats = results?.length ? `${results.length} Shorts · ${placed.length} on the map` : 'Explore it on the map';
   const sw = measure('s', stats);
   if (sw !== null) drawText(cv, 's', stats, CARD.stats.right - sw, CARD.stats.baseline, CARD.starts.stats);
 
@@ -196,7 +211,7 @@ export async function renderCard(query, results) {
   const order = { country: 0, place: 1, ai: 2, exact: 3 };
   for (const r of placed.sort((p, q) => (order[p.place.precision] ?? 1) - (order[q.place.precision] ?? 1))) {
     const [x, y] = project(r.place.lon, r.place.lat);
-    drawPin(cv, x, y, PIN_COLOUR[r.place.precision] || 'coral');
+    drawPin(cv, x, y, PIN_COLOUR[r.place.precision] || 'ink');
   }
   return encodePng(cv);
 }

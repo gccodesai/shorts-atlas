@@ -1,5 +1,5 @@
 import { validateQuery, MAX_CHARS } from './guardrails.js';
-import { darken } from './mapstyle.js';
+import { paperStyle } from './mapstyle.js';
 
 const CONFIG = window.SHORTS_ATLAS_CONFIG || {};
 const DEMO = !CONFIG.apiUrl;
@@ -129,7 +129,7 @@ function setResults(query, results) {
   state.results = results.filter((r) => r && typeof r.id === 'string');
   state.selectedId = null;
   state.playingId = null;
-  els.headline.textContent = `Where is the world filming “${query}”?`;
+  setHeadline(query);
   updateCounts();
   els.empty.textContent = state.results.length ? '' : 'No Shorts found for that search.';
   els.empty.hidden = state.results.length > 0;
@@ -137,6 +137,14 @@ function setResults(query, results) {
   updateMapData();
   const placed = state.results.filter((r) => r.place);
   if (placed.length && mapReady) fitToResults(placed);
+}
+
+// "Where is the world filming <accent>street food</accent>?", built as DOM nodes (no innerHTML).
+function setHeadline(query) {
+  const accent = document.createElement('span');
+  accent.className = 'accent';
+  accent.textContent = query;
+  els.headline.replaceChildren('Where is the world filming ', accent, '?');
 }
 
 function updateCounts() {
@@ -310,7 +318,7 @@ function initMap() {
   map.addControl(new window.maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   map.touchZoomRotate.disableRotation();
   map.on('load', () => {
-    darken(map);
+    paperStyle(map);
     addLayers(map);
     mapReady = true;
     updateMapData();
@@ -329,25 +337,27 @@ function mapFallback(msg) {
 
 function addLayers(m) {
   m.addSource('shorts', { type: 'geojson', data: toGeoJSON(), cluster: true, clusterRadius: 40, clusterMaxZoom: 6 });
+  // Paper pins: ink for places, violet for AI-inferred, grey for country-only; the selected
+  // Short is the one accent. Shapes differ too (solid, ring, ring + dot), not only colours.
   m.addLayer({ id: 'clusters', type: 'circle', source: 'shorts', filter: ['has', 'point_count'],
-    paint: { 'circle-color': '#FF6B4A', 'circle-opacity': 0.9, 'circle-stroke-color': '#141210', 'circle-stroke-width': 2,
-      'circle-radius': ['step', ['get', 'point_count'], 14, 5, 18, 15, 24] } });
+    paint: { 'circle-color': '#141414', 'circle-stroke-color': '#FAFAF7', 'circle-stroke-width': 2,
+      'circle-radius': ['step', ['get', 'point_count'], 13, 5, 16, 15, 21] } });
   m.addLayer({ id: 'cluster-count', type: 'symbol', source: 'shorts', filter: ['has', 'point_count'],
-    layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-size': 13, 'text-font': ['Noto Sans Bold'] },
-    paint: { 'text-color': '#1A0A05' } });
+    layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-size': 12, 'text-font': ['Noto Sans Regular'] },
+    paint: { 'text-color': '#FAFAF7' } });
   m.addLayer({ id: 'points', type: 'circle', source: 'shorts', filter: ['!', ['has', 'point_count']],
     paint: {
-      'circle-radius': 8,
-      'circle-color': ['match', ['get', 'precision'], 'exact', '#FF6B4A', '#141210'],
-      'circle-stroke-color': ['match', ['get', 'precision'], 'country', '#B5ABA0', 'ai', '#C4B5FD', '#FF6B4A'],
-      'circle-stroke-width': ['match', ['get', 'precision'], 'exact', 0, 3],
+      'circle-radius': ['match', ['get', 'precision'], 'exact', 5, 6],
+      'circle-color': ['match', ['get', 'precision'], 'exact', '#141414', '#FAFAF7'],
+      'circle-stroke-color': ['match', ['get', 'precision'], 'country', '#8C877E', 'ai', '#5B4BDB', 'exact', '#FAFAF7', '#141414'],
+      'circle-stroke-width': ['match', ['get', 'precision'], 'exact', 1.5, 1.75],
     } });
   // AI-inferred pins get a centre dot so they read differently from place-name pins, not by colour alone.
   m.addLayer({ id: 'points-ai-dot', type: 'circle', source: 'shorts',
     filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'precision'], 'ai']],
-    paint: { 'circle-radius': 3, 'circle-color': '#C4B5FD' } });
+    paint: { 'circle-radius': 2, 'circle-color': '#5B4BDB' } });
   m.addLayer({ id: 'selected', type: 'circle', source: 'shorts', filter: ['==', ['get', 'id'], ''],
-    paint: { 'circle-radius': 12, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#F4EEE6', 'circle-stroke-width': 3 } });
+    paint: { 'circle-radius': 7, 'circle-color': '#F05A3B', 'circle-stroke-color': 'rgba(240,90,59,0.25)', 'circle-stroke-width': 6 } });
 
   m.on('click', 'clusters', async (e) => {
     const f = e.features[0];

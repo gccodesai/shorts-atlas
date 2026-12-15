@@ -12,7 +12,7 @@
 <meta property="og:description" content="Five YouTube Shorts a day. Watch each one and guess on the map where it was filmed. Share your score.">
 <meta property="og:image" content="https://shorts-atlas.pages.dev/og-image.png">
 <meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="627">
+<meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/vendor/maplibre-gl.css">
@@ -23,12 +23,18 @@
 </head>
 <body>
 <div class="page daily">
-  <header class="top">
-    <div class="intro">
-      <div class="brand-row">
-        <a class="brand" href="/">Shorts Atlas</a>
-        <span class="daily-tag" id="daily-tag">Daily</span>
-      </div>
+  <header class="nav">
+    <a class="wordmark" href="/"><span class="mark-dot" aria-hidden="true"></span>Shorts Atlas</a>
+    <nav aria-label="Sections">
+      <a href="/">Atlas</a>
+      <a href="/daily/" aria-current="page">Daily</a>
+      <a href="https://github.com/gccodesai/shorts-atlas#readme">About</a>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <div class="hero-text">
+      <p class="eyebrow" id="daily-tag">Daily</p>
       <h1>Where was this filmed?</h1>
       <p class="daily-sub">Watch the Short, then tap the map where you think it was filmed. Five rounds; a new puzzle every day at 00:00 UTC.</p>
     </div>
@@ -36,14 +42,14 @@
       <span id="round-label">Loading today's puzzle…</span>
       <b id="score">0</b><span class="of">points</span>
     </div>
-  </header>
+  </section>
 
   <main id="game" class="game" hidden>
     <section class="player-wrap" aria-label="This round's Short">
       <div id="player" class="player"></div>
     </section>
     <section class="guess-wrap" aria-label="Your guess">
-      <div class="map-wrap game-map-wrap">
+      <div class="map-wrap">
         <div id="map" class="map"></div>
         <span class="crosshair" aria-hidden="true"></span>
       </div>

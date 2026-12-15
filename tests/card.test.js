@@ -48,8 +48,8 @@ test('pins land where they belong, in the colour of their precision', async () =
   const { raw } = parsePng(await renderCard('street food', results));
   const inRamp = (idx, starts) => starts.some((s) => idx >= s + 12 && idx <= s + 15);
   const at = (r) => { const [x, y] = project(r.place.lon, r.place.lat); return pixel(raw, Math.floor(x), Math.floor(y)); };
-  assert.ok(inRamp(at(results[0]), CARD.starts.coral), 'exact = coral');
-  assert.ok(inRamp(at(results[1]), CARD.starts.lilac), 'AI = lilac');
+  assert.ok(inRamp(at(results[0]), CARD.starts.ink), 'exact = ink');
+  assert.ok(inRamp(at(results[1]), CARD.starts.violet), 'AI = violet');
   assert.ok(inRamp(at(results[2]), CARD.starts.muted), 'country = grey');
 });
 
@@ -64,7 +64,7 @@ test('untouched strips are copied from the background byte for byte', async () =
 
 test('the search text is drawn; long ones shrink or are cut; other scripts get a fallback line', async () => {
   assert.equal(fitQuery('street food').key, 'q1');
-  assert.equal(fitQuery('A really long song title that will not fit on one line at all').text.endsWith('…”'), true);
+  assert.equal(fitQuery('A really long song title that will not fit on one line at all, not even at the smaller size').text.endsWith('…?'), true);
   assert.equal(fitQuery('東京'), null);
   const band = (raw) => { let n = 0; for (let y = 150; y < 230; y++) for (let x = 0; x < W; x++) { const p = pixel(raw, x, y); if (p >= CARD.starts.query && p < CARD.starts.query + 16) n++; } return n; };
   assert.ok(band(parsePng(await renderCard('street food', null)).raw) > 1000);
