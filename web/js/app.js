@@ -10,6 +10,7 @@ const els = {
   form: $('search'), q: $('q'), go: $('go'), counter: $('counter'), error: $('q-error'),
   headline: $('headline'), strip: $('strip'), stripCount: $('strip-count'), empty: $('empty'),
   status: $('map-status'), demo: $('demo-banner'), map: $('map'), turnstile: $('turnstile'),
+  share: $('share'), shareLabel: $('share-label'),
 };
 
 const state = { query: '', results: [], selectedId: null, playingId: null, nextPageToken: null, loadingMore: false };
@@ -78,9 +79,9 @@ async function runSearch(raw) {
     const data = DEMO ? await demoSearch(v.query) : await apiSearch(v.query);
     state.nextPageToken = DEMO ? null : data.nextPageToken || null;
     setResults(v.query, data.results || []);
-    const url = new URL(location.href);
-    url.searchParams.set('q', v.query);
-    history.replaceState(null, '', url);
+    // The address bar always holds a shareable link to this search.
+    history.replaceState(null, '', DEMO ? `?q=${encodeURIComponent(v.query)}` : sharePath(v.query));
+    els.share.hidden = false;
   } catch (err) {
     els.error.textContent = err.message || 'Something went wrong. Please try again.';
     els.status.textContent = '';
@@ -117,7 +118,7 @@ async function apiSearch(q, pageToken = null) {
 }
 
 async function demoSearch() {
-  const res = await fetch('demo-data.json');
+  const res = await fetch('/demo-data.json');
   return res.json();
 }
 
@@ -292,7 +293,7 @@ function select(id, { fromMap = false } = {}) {
 function initMap() {
   if (!window.maplibregl) return mapFallback('The map could not load. The list of Shorts below still works.');
   try {
-    window.maplibregl.setWorkerUrl('vendor/maplibre-gl-csp-worker.js');
+    window.maplibregl.setWorkerUrl('/vendor/maplibre-gl-csp-worker.js');
     map = new window.maplibregl.Map({
       container: els.map,
       style: CONFIG.mapStyle,
@@ -420,7 +421,34 @@ els.demo.hidden = !DEMO;
 updateCounter();
 initTurnstile();
 initMap();
-const initial = new URLSearchParams(location.search).get('q');
+// ---------- sharing ----------
+// /s/<query> links carry a preview card of that search's map (see functions/s/).
+function sharePath(q) { return `/s/${encodeURIComponent(q)}`; }
+
+function queryFromLocation() {
+  if (location.pathname.startsWith('/s/')) {
+    try { return decodeURIComponent(location.pathname.slice(3).replace(/\+/g, ' ')); } catch { /* fall through */ }
+  }
+  return new URLSearchParams(location.search).get('q');
+}
+
+els.share.addEventListener('click', async () => {
+  if (!state.query) return;
+  const url = DEMO ? location.href : location.origin + sharePath(state.query);
+  const title = `Where is the world filming “${state.query}”?`;
+  if (navigator.share) {
+    try { await navigator.share({ title, url }); return; } catch (e) { if (e?.name === 'AbortError') return; }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    els.shareLabel.textContent = 'Link copied';
+  } catch {
+    els.shareLabel.textContent = 'Copy the address bar link';
+  }
+  setTimeout(() => { els.shareLabel.textContent = 'Share this map'; }, 2500);
+});
+
+const initial = queryFromLocation();
 if (initial) { els.q.value = initial.slice(0, MAX_CHARS); updateCounter(); runSearch(els.q.value); }
 else if (DEMO) { els.q.value = 'street food'; updateCounter(); runSearch('street food'); }
 // Open on a full map: the newest ready-made theme (free: it's cached).

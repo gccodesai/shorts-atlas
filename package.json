@@ -10,13 +10,16 @@
     "serve": "npx --yes http-server web -p 8080 -c-1",
     "deploy": "npx wrangler deploy",
     "eval": "node evals/run.mjs",
-    "eval:ai": "node evals/run.mjs --ai"
+    "eval:ai": "node evals/run.mjs --ai",
+    "build:card": "node scripts/export-land.mjs > /tmp/land.json && python3 scripts/build-card-assets.py /tmp/land.json"
   },
   "license": "MIT",
   "devDependencies": {
     "@fontsource/bricolage-grotesque": "^5.3.0",
     "@fontsource/inter": "^5.3.0",
     "all-the-cities": "^3.1.0",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2",
     "world-countries": "^5.1.0"
   },
   "dependencies": {

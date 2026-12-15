@@ -1,6 +1,7 @@
 // Cloudflare Worker
 //   POST /api/search    {q, pageToken?, turnstileToken?}
 //   GET  /api/trending  ready-made theme maps (free to load: always cached)
+//   GET  /api/card?q=   1200x630 PNG share card of a search's map (cached results only)
 //   GET  /api/health    setup check
 //   scheduled           every 2 h: refresh one curated theme map
 // The only component that holds the YouTube key. Order of checks for a search:
@@ -10,6 +11,9 @@ import { searchShorts, QuotaError } from './youtube.js';
 import { DEFAULT_MODEL, DEFAULT_BATCH } from './aigeo.js';
 import { getCached, putCached, searchKey, readTrending, writeTrending, SEARCH_TTL, TRENDING_TTL } from './store.js';
 import { nextTheme } from './trending.js';
+import { renderCard } from './card.js';
+
+const CARD_TTL = 60 * 60; // crawlers and the per-location cache keep a card for an hour
 
 const MAX_BODY_BYTES = 2048;
 const PAGE_TOKEN = /^[A-Za-z0-9_-]{1,128}$/;
@@ -55,6 +59,7 @@ export async function handle(request, env, ctx = { waitUntil() {} }, deps = {}) 
     if (!cors['Access-Control-Allow-Origin']) return json({ code: 'origin', message: 'Origin not allowed.' }, 403, cors);
     return json({ themes: trendingSummary(await readTrending(stores(env, deps))) }, 200, cors);
   }
+  if (url.pathname === '/api/card' && request.method === 'GET') return card(url, env, ctx, deps);
   if (url.pathname !== '/api/search') return json({ code: 'not_found' }, 404, cors);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
   if (request.method !== 'POST') return json({ code: 'method' }, 405, cors);
@@ -155,6 +160,41 @@ export async function warmTrending(env, deps = {}) {
     log({ outcome: e instanceof QuotaError ? 'warm_quota' : 'warm_error', error: String(e?.message || e).slice(0, 120) });
     return null;
   }
+}
+
+/**
+ * Share card for link previews. Fetched by crawlers (no Origin header), so no origin check;
+ * it never calls YouTube: pins come from the cached results only, or the card shows none.
+ */
+async function card(url, env, ctx, deps) {
+  const raw = url.searchParams.get('q') || '';
+  const v = validateQuery(raw);
+  const query = v.ok ? v.query : null;
+  const st = stores(env, deps);
+  const hash = query ? await sha256(v.key + '\n') : 'none';
+  const l1 = new Request(`https://cache.shorts-atlas/card/v1/${hash}`);
+  if (st.cache) {
+    const hit = await st.cache.match(l1);
+    if (hit) return hit;
+  }
+  try {
+    const cached = query ? await getCached(searchKey(hash), st) : null;
+    const png = await renderCard(query, cached?.data?.results || null);
+    const res = new Response(png, { headers: {
+      'Content-Type': 'image/png', 'Cache-Control': `public, max-age=${CARD_TTL}`, 'X-Content-Type-Options': 'nosniff',
+    } });
+    // Only cache cards that show real pins for long; a card without results may fill in soon.
+    if (st.cache && cached) ctx.waitUntil(st.cache.put(l1, res.clone()).catch(() => {}));
+    log({ outcome: 'card', cached: Boolean(cached), bytes: png.length });
+    return res;
+  } catch (e) {
+    log({ outcome: 'card_error', error: String(e?.message || e).slice(0, 120) });
+    return Response.redirect(`${siteUrl(env)}/og-image.png`, 302);
+  }
+}
+
+function siteUrl(env) {
+  return (env.ALLOWED_ORIGINS || 'https://shorts-atlas.pages.dev').split(',')[0].trim();
 }
 
 function aiOptions(env) {
