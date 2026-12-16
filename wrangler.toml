@@ -9,7 +9,7 @@ binding = "CACHE"
 
 # Every 2 hours (UTC), refresh one curated theme map: 12 of the 100 daily YouTube searches.
 [triggers]
-crons = ["17 */2 * * *"]
+crons = ["17 */2 * * *", "47 */2 * * *"]  # :17 theme map + daily puzzle, :47 vision check
 
 # Workers AI, for the AI geocoder (free daily allowance; no key needed).
 [ai]

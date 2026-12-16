@@ -26,8 +26,8 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } },
 };
-// v2: puzzles were rebuilt under stricter rules on 2026-12-15; older progress doesn't match.
-const progressKey = () => `sa-daily:v2:${puzzle.date}`;
+// Bumped with the puzzle version (worker/src/daily.js), since older progress won't match.
+const progressKey = () => `sa-daily:v3:${puzzle.date}`;
 
 // ---------- API ----------
 async function api(path, init) {

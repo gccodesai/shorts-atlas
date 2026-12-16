@@ -9,6 +9,11 @@
 //   A tier-1 town whose name exists in another country (Liverpool, UK / Liverpool, Sydney)
 //   is used only when something besides the model backs the country: the text or the
 //   channel's country (see checkNamesake in aigeo.js).
+// Also out: titles that sound like text-only Shorts (lyrics, quotes, facts, edits...), and
+// Shorts whose middle frame a vision model judged to be text or graphics (vision.js). Shorts
+// it judged to show a real place come first.
+// No repeats: one Short per channel and per title in a puzzle, and Shorts used in the last
+// two weeks only come back if there's nothing else (oldest first).
 // Rounds are spread across the world (1,500 km apart if possible, then 800, then 300; never
 // the same place) and chosen with a random generator seeded by the date, so every player
 // gets the same puzzle.
@@ -22,8 +27,13 @@ export const DAILY_TTL = 60 * 60 * 24 * 4; // keep a few days, so late players c
 const SPACING_KM = [1500, 800, 300];
 const YT_ID = /^[\w-]{11}$/;
 
-// v2 (2026-12-15): stricter fairness and namesake rules; today's v1 puzzle is rebuilt.
-export const dailyKey = (date) => `daily:v2:${date}`;
+// v2 (2026-12-15): stricter fairness and namesake rules. v3 (2026-12-16): no repeats,
+// no text-only Shorts. Each bump rebuilds that day's puzzle.
+export const DAILY_VERSION = 'v3';
+export const dailyKey = (date, version = DAILY_VERSION) => `daily:${version}:${date}`;
+export const HISTORY_DAYS = 14;
+// Titles typical of text-on-screen Shorts: lyrics, quotes, facts, status clips, edits, rankings.
+const TEXTY = /\b(lyrics?|quotes?|facts?|motivation(al)?|status|whatsapp|slideshow|ai[ -]?generated|animation|animated|cartoon|meme|reaction|edit|edits|compilation|ranking|top \d+|tutorial|text|poem|shayari)\b/i;
 export const todayUTC = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
 export const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 export const puzzleNumber = (date) => Math.round((Date.parse(date) - Date.parse(LAUNCH)) / 86400000) + 1;
@@ -35,6 +45,7 @@ export function fairTier(r) {
   const tier = r.place.precision === 'exact' ? 0
     : (r.place.precision === 'ai' || r.place.precision === 'place') && r.place.level === 'city' ? 1 : -1;
   if (tier < 0) return -1;
+  if (TEXTY.test(String(r.title || ''))) return -1;
   if (placeFromText(String(r.title || ''))) return -1;
   // Any place named in the title, in any case ("ate this in sydney"), gives the answer away,
   // or contradicts it.
@@ -73,18 +84,22 @@ export function km(a, b) {
   return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+const titleKey = (t) => norm(String(t || '')).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
 /**
  * @param date         'YYYY-MM-DD' (UTC)
  * @param themeResults [{q, results}] from the cached theme maps
+ * @param vision       {id: 2|1|0|-1} frame verdicts (vision.js)
+ * @param used         Map<id, 'YYYY-MM-DD'> Shorts used in recent puzzles
  * @returns puzzle with answers, or null if there aren't enough fair Shorts yet
  */
-export function buildDaily(date, themeResults) {
+export function buildDaily(date, themeResults, { vision = {}, used = new Map() } = {}) {
   const seen = new Set();
   const pool = [];
   for (const { q, results } of themeResults) {
     for (const r of results || []) {
       const tier = fairTier(r);
-      if (seen.has(r?.id) || tier < 0) continue;
+      if (seen.has(r?.id) || tier < 0 || vision[r.id] === 0) continue;
       seen.add(r.id);
       pool.push({ ...r, theme: q, tier });
     }
@@ -95,14 +110,25 @@ export function buildDaily(date, themeResults) {
     const j = Math.floor(rand() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
-  pool.sort((a, b) => a.tier - b.tier); // stable: creator-set locations first, shuffled within tiers
+  // Stable sort, so the shuffle decides within a group:
+  //   fresh Shorts first: frame shows a place, then a close-up, then unchecked; within each,
+  //   creator-set locations first. Then recently used Shorts, the longest-ago first.
+  const visRank = (r) => (vision[r.id] === 2 ? 0 : vision[r.id] === 1 ? 1 : 2);
+  const rank = (r) => (used.has(r.id) ? [1, used.get(r.id), 0] : [0, visRank(r), r.tier]);
+  pool.sort((a, b) => {
+    const x = rank(a); const y = rank(b);
+    for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+    return 0;
+  });
   // Fill five rounds at the widest spacing possible: 1,500 km, then 800, then 300.
+  // Recently used Shorts only after every spacing has been tried with fresh ones.
   const picked = [];
-  for (const minKm of SPACING_KM) {
-    for (const r of pool) {
+  for (const group of [pool.filter((r) => !used.has(r.id)), pool.filter((r) => used.has(r.id))]) for (const minKm of SPACING_KM) {
+    for (const r of group) {
       if (picked.length === ROUNDS) break;
       if (picked.includes(r)) continue;
-      if (picked.some((p) => km(p.place, r.place) < minKm || p.place.label === r.place.label)) continue;
+      if (picked.some((p) => km(p.place, r.place) < minKm || p.place.label === r.place.label ||
+        (p.channel && p.channel === r.channel) || titleKey(p.title) === titleKey(r.title))) continue;
       picked.push(r);
     }
   }

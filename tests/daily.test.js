@@ -157,3 +157,29 @@ test('five rounds even when the fair Shorts are close together: spacing relaxes 
   assert.equal(p.rounds.length, 5);
   for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) assert.ok(km(p.rounds[i], p.rounds[j]) >= 300);
 });
+
+test('text-only Shorts are out: by title, and by the vision check', () => {
+  assert.equal(fairTier(R('q', 'best motivational quotes', 35.6, 139.7)), -1);
+  assert.equal(fairTier(R('l', 'song lyrics status', 35.6, 139.7)), -1);
+  const p = buildDaily('2026-12-20', [{ q: 't', results: WORLD }], { vision: { [WORLD[0].id]: 0, [WORLD[1].id]: 0, [WORLD[2].id]: 0 } });
+  assert.ok(p.rounds.every((r) => ![WORLD[0].id, WORLD[1].id, WORLD[2].id].includes(r.id)));
+});
+
+test('Shorts whose frame shows a place come first', () => {
+  const vision = Object.fromEntries(WORLD.slice(3).map((r) => [r.id, 2]));
+  const p = buildDaily('2026-12-20', [{ q: 't', results: WORLD }], { vision });
+  assert.deepEqual(p.rounds.map((r) => r.id).sort(), WORLD.slice(3).map((r) => r.id).sort());
+});
+
+test('no repeats: one Short per channel, and recent puzzles\' Shorts only as a last resort', () => {
+  const sameChannel = WORLD.map((r, i) => ({ ...r, channel: i < 4 ? 'Same Channel' : `ch${i}` }));
+  const p = buildDaily('2026-12-20', [{ q: 't', results: sameChannel }]);
+  assert.ok(p.rounds.filter((r) => sameChannel.find((x) => x.id === r.id).channel === 'Same Channel').length <= 1);
+
+  const yesterday = buildDaily('2026-12-19', [{ q: 't', results: WORLD }]);
+  const used = new Map(yesterday.rounds.map((r) => [r.id, '2026-12-19']));
+  const today = buildDaily('2026-12-20', [{ q: 't', results: WORLD }], { used });
+  const fresh = WORLD.length - used.size; // 3 unused Shorts: all of them go in before any repeat
+  const repeats = today.rounds.filter((r) => used.has(r.id)).length;
+  assert.equal(today.rounds.length - repeats, fresh);
+});

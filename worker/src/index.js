@@ -5,7 +5,8 @@
 //   GET  /api/daily     today's "where was this filmed?" puzzle (videos only, no answers)
 //   POST /api/daily/answer {date, round}  one round's answer, after the player guesses
 //   GET  /api/health    setup check
-//   scheduled           every 2 h: refresh one curated theme map
+//   scheduled           every 2 h at :17: refresh one curated theme map, build today's puzzle
+//                       every 2 h at :47: vision-check a few daily candidates (vision.js)
 // The only component that holds the YouTube key. Order of checks for a search:
 // method/origin/size -> rate limit -> Turnstile -> guardrails -> cache (L1 + KV) -> YouTube.
 import { validateQuery } from './guardrails.js';
@@ -14,7 +15,10 @@ import { DEFAULT_MODEL, DEFAULT_BATCH } from './aigeo.js';
 import { getCached, putCached, searchKey, readTrending, writeTrending, SEARCH_TTL, TRENDING_TTL } from './store.js';
 import { nextTheme } from './trending.js';
 import { renderCard } from './card.js';
-import { buildDaily, publicPuzzle, answer, dailyKey, todayUTC, isDate, isFair, DAILY_TTL } from './daily.js';
+import { buildDaily, publicPuzzle, answer, dailyKey, todayUTC, isDate, isFair, fairTier, DAILY_TTL, HISTORY_DAYS } from './daily.js';
+import { checkFrames, readVerdicts, writeVerdicts, PER_RUN, VISION_MODEL } from './vision.js';
+
+export const VISION_CRON = '47 */2 * * *';
 
 const CARD_TTL = 60 * 60; // crawlers and the per-location cache keep a card for an hour
 
@@ -28,7 +32,9 @@ export default {
     return handle(request, env, ctx);
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(warmTrending(env).then(() => ensureDaily(env)));
+    // Separate runs, so each stays within the free plan's per-run CPU and subrequest limits.
+    if (event.cron === VISION_CRON) ctx.waitUntil(runVision(env));
+    else ctx.waitUntil(warmTrending(env).then(() => ensureDaily(env)));
   },
 };
 
@@ -172,25 +178,68 @@ export async function ensureDaily(env, deps = {}, date = todayUTC(deps.now?.() ?
   if (!st.kv) return null;
   const existing = await getCached(dailyKey(date), st);
   if (existing) return existing.data;
-  const index = await readTrending({ kv: st.kv }, deps.now?.() ?? Date.now());
-  // Newest themes first, and stop once there are plenty of fair Shorts: parsing every cached
-  // map would risk the free plan's 10 ms CPU limit.
-  const themeResults = [];
-  let fair = 0;
-  for (const t of index) {
-    if (fair >= 60 || themeResults.length >= 20) break;
-    const v = validateQuery(t.q);
-    if (!v.ok) continue;
-    const hit = await getCached(searchKey(await sha256(v.key + '\n')), { kv: st.kv });
-    if (!hit) continue;
-    themeResults.push({ q: v.query, results: hit.data.results });
-    fair += hit.data.results.filter(isFair).length;
-  }
-  const puzzle = buildDaily(date, themeResults);
+  const themeResults = await cachedThemes(st.kv, deps);
+  const [vision, used] = await Promise.all([readVerdicts(st.kv), recentlyUsed(st.kv, date)]);
+  const puzzle = buildDaily(date, themeResults, { vision, used });
   if (!puzzle) { log({ outcome: 'daily_not_enough', themes: themeResults.length }); return null; }
   await putCached(dailyKey(date), puzzle, st, DAILY_TTL);
   log({ outcome: 'daily_built', rounds: puzzle.rounds.length });
   return puzzle;
+}
+
+/** Newest cached theme maps, stopping once there are plenty of fair Shorts (CPU limit). */
+async function cachedThemes(kv, deps = {}) {
+  const index = await readTrending({ kv }, deps.now?.() ?? Date.now());
+  const out = [];
+  let fair = 0;
+  for (const t of index) {
+    if (fair >= 60 || out.length >= 20) break;
+    const v = validateQuery(t.q);
+    if (!v.ok) continue;
+    const hit = await getCached(searchKey(await sha256(v.key + '\n')), { kv });
+    if (!hit) continue;
+    out.push({ q: v.query, results: hit.data.results });
+    fair += hit.data.results.filter(isFair).length;
+  }
+  return out;
+}
+
+/** Shorts used in the last two weeks' puzzles (any puzzle version): id -> date. */
+async function recentlyUsed(kv, date) {
+  const used = new Map();
+  const days = [];
+  for (let d = 1; d <= HISTORY_DAYS; d++) days.push(new Date(Date.parse(date) - d * 86400000).toISOString().slice(0, 10));
+  const keys = days.flatMap((d) => [dailyKey(d), dailyKey(d, 'v2')]);
+  const puzzles = await Promise.all(keys.map((k) => kv.get(k, 'json').catch(() => null)));
+  puzzles.forEach((p, i) => {
+    const d = days[Math.floor(i / 2)];
+    for (const r of p?.rounds || []) if (!used.has(r.id) || used.get(r.id) < d) used.set(r.id, d);
+  });
+  return used;
+}
+
+/**
+ * Vision-check a few fair Shorts that haven't been checked yet (newest themes first).
+ * @returns stats, for logs and tests
+ */
+export async function runVision(env, deps = {}) {
+  const kv = deps.kv ?? env.CACHE;
+  const run = deps.aiRun ?? (env.AI ? (model, input) => env.AI.run(model, input) : null);
+  if (!kv || !run || env.VISION_CHECK === 'off') return null;
+  const all = await readVerdicts(kv);
+  const todo = [];
+  for (const { results } of await cachedThemes(kv, deps)) {
+    for (const r of results) {
+      if (todo.length >= PER_RUN) break;
+      if (!(r.id in all) && !todo.includes(r.id) && fairTier(r) >= 0) todo.push(r.id);
+    }
+  }
+  if (!todo.length) return { tried: 0 };
+  const { verdicts, stats } = await checkFrames(todo, { run, fetchImpl: deps.fetch || fetch, model: env.VISION_MODEL || VISION_MODEL });
+  for (const [id, v] of verdicts) all[id] = v;
+  if (verdicts.size) await writeVerdicts(kv, all);
+  log({ outcome: 'vision', ...stats });
+  return stats;
 }
 
 async function daily(request, url, env, cors, deps) {

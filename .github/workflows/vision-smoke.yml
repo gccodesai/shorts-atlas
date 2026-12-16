@@ -1,0 +1,26 @@
+name: Vision check smoke test
+# Classifies the middle frame of the given YouTube videos with the Workers AI vision model,
+# as the daily game's vision check does. Start it from the Actions tab.
+on:
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: 'YouTube video IDs, space-separated'
+        default: 'jNQXAC9IVRw dQw4w9WgXcQ'
+        required: true
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - name: Classify frames
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          IDS: ${{ inputs.ids }}
+        run: node evals/vision-smoke.mjs $IDS | tee -a "$GITHUB_STEP_SUMMARY"
