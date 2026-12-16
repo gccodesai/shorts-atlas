@@ -68,7 +68,7 @@ function withTimeout(promise, ms) {
   ]).finally(() => clearTimeout(t));
 }
 
-let agreed = false;      // Meta's licence for Llama 3.2 Vision: one "agree" request per account
+let agreeing = null;     // Meta's licence for Llama 3.2 Vision: one shared "agree" request per account
 let imageAsArray = false; // fall back to a byte array if the model rejects base64
 
 async function classify(run, model, bytes) {
@@ -83,9 +83,10 @@ async function classify(run, model, bytes) {
       return await withTimeout(run(model, input()), TIMEOUT_MS);
     } catch (e) {
       const msg = String(e?.message || e);
-      if (!agreed && /agree|licen[cs]e|terms/i.test(msg)) {
-        agreed = true;
-        await withTimeout(run(model, { prompt: 'agree' }), TIMEOUT_MS).catch(() => {});
+      if (/agree|licen[cs]e|terms/i.test(msg) && attempt < 2) {
+        // Parallel calls can all hit this at once: they share one "agree" request.
+        agreeing ||= withTimeout(run(model, { prompt: 'agree' }), TIMEOUT_MS).catch(() => {});
+        await agreeing;
         continue;
       }
       if (!imageAsArray && /image|input|schema|type/i.test(msg)) { imageAsArray = true; continue; }

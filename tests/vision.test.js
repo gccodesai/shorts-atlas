@@ -28,12 +28,13 @@ test('frames: the middle auto-generated frame, licence agreed once, no frame = n
   };
   const fetched = [];
   const fetchImpl = async (url) => { fetched.push(url); return url.includes('gone') ? new Response('', { status: 404 }) : jpeg(); };
-  const { verdicts, stats } = await checkFrames(['aaaaaaaaaaa', 'gonexxxxxxx'], { run, fetchImpl });
+  const { verdicts, stats } = await checkFrames(['aaaaaaaaaaa', 'gonexxxxxxx', 'aaaaaaaaaab'], { run, fetchImpl });
   assert.equal(verdicts.get('aaaaaaaaaaa'), 2);
   assert.equal(verdicts.get('gonexxxxxxx'), -1);
   assert.equal(calls.filter((c) => c.prompt === 'agree').length, 1);
   assert.ok(fetched.includes(frameUrl('aaaaaaaaaaa')) && frameUrl('x').endsWith('/mq2.jpg'));
-  assert.equal(stats.place, 1);
+  assert.equal(verdicts.get('aaaaaaaaaab'), 2, 'parallel call waits for the same agreement');
+  assert.equal(stats.place, 2);
 });
 
 test('a failed model call leaves the Short unchecked, to try again later', async () => {
