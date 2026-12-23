@@ -66,7 +66,7 @@ export async function handle(request, env, ctx = { waitUntil() {} }, deps = {}) 
   if (url.pathname === '/api/trending' && (request.method === 'GET' || request.method === 'OPTIONS')) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (!cors['Access-Control-Allow-Origin']) return json({ code: 'origin', message: 'Origin not allowed.' }, 403, cors);
-    return json({ themes: trendingSummary(await readTrending(stores(env, deps))) }, 200, cors);
+    return json({ themes: trendingSummary(await readTrending(stores(env, deps), deps.now?.() ?? Date.now())) }, 200, cors);
   }
   if (url.pathname === '/api/card' && request.method === 'GET') return card(url, env, ctx, deps);
   if (url.pathname === '/api/daily' || url.pathname === '/api/daily/answer') return daily(request, url, env, cors, deps);
@@ -132,7 +132,7 @@ export async function handle(request, env, ctx = { waitUntil() {} }, deps = {}) 
     if (e instanceof QuotaError) {
       log({ outcome: 'quota', ms: Date.now() - started });
       // Fail soft: offer the ready-made maps, which load without quota.
-      const themes = trendingSummary(await readTrending(st).catch(() => []));
+      const themes = trendingSummary(await readTrending(st, deps.now?.() ?? Date.now()).catch(() => []));
       return json({ code: 'quota', themes,
         message: "New searches are paused until tomorrow: today's free YouTube quota is used up. The maps under “Ready now” still load instantly." }, 503, cors);
     }

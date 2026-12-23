@@ -110,7 +110,7 @@ test('old theme maps drop off the list after their 3 days', async () => {
 test('when the quota runs out, a search offers the ready-made maps instead of a dead end', async () => {
   const kv = fakeKV();
   await warmTrending(ENV, { fetch: fakeYouTube().fetch, cache: memoryCache(), kv, now: () => DEC });
-  const res = await handle(post('volcano lightning'), ENV, ctx(), { fetch: fakeYouTube({ quota: true }).fetch, cache: memoryCache(), kv });
+  const res = await handle(post('volcano lightning'), ENV, ctx(), { fetch: fakeYouTube({ quota: true }).fetch, cache: memoryCache(), kv, now: () => DEC + 1000 });
   const body = await res.json();
   assert.equal(res.status, 503);
   assert.equal(body.code, 'quota');

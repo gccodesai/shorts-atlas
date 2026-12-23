@@ -18,6 +18,7 @@ export const VISION_MODEL = '@cf/meta/llama-3.2-11b-vision-instruct';
 export const VISION_KEY = 'vision:v1';
 export const PER_RUN = 6;
 const MAX_KEPT = 4000;
+export const VISION_TTL = 60 * 60 * 24 * 30;
 const TIMEOUT_MS = 15000;
 
 export const frameUrl = (id) => `https://i.ytimg.com/vi/${id}/mq2.jpg`;
@@ -121,14 +122,28 @@ export async function checkFrames(ids, { run, fetchImpl = fetch, model = VISION_
   return { verdicts, stats };
 }
 
-/** {id: verdict} kept in one KV value, oldest entries dropped past MAX_KEPT. */
-export async function readVerdicts(kv) {
+/**
+ * {id: verdict} kept in one KV value, at most MAX_KEPT. The whole list starts over every
+ * 30 days (YouTube's limit for keeping API data), so no verdict is older than that.
+ * Stored as {since: ISO date, v: {id: verdict}}.
+ */
+export async function readVerdicts(kv, now = Date.now()) {
   if (!kv) return {};
-  try { return (await kv.get(VISION_KEY, 'json')) || {}; } catch { return {}; }
+  try {
+    const stored = await kv.get(VISION_KEY, 'json');
+    if (!stored?.since || now - Date.parse(stored.since) >= VISION_TTL * 1000) return {};
+    return stored.v || {};
+  } catch { return {}; }
 }
 
-export async function writeVerdicts(kv, all) {
+export async function writeVerdicts(kv, all, now = Date.now()) {
+  let since = new Date(now).toISOString();
+  try {
+    const stored = await kv.get(VISION_KEY, 'json');
+    if (stored?.since && now - Date.parse(stored.since) < VISION_TTL * 1000) since = stored.since;
+  } catch { /* start a new list */ }
   const keys = Object.keys(all);
-  const kept = keys.length > MAX_KEPT ? Object.fromEntries(keys.slice(-MAX_KEPT).map((k) => [k, all[k]])) : all;
-  try { await kv.put(VISION_KEY, JSON.stringify(kept)); } catch { /* best effort */ }
+  const v = keys.length > MAX_KEPT ? Object.fromEntries(keys.slice(-MAX_KEPT).map((k) => [k, all[k]])) : all;
+  const ttl = Math.max(60, Math.round(VISION_TTL - (now - Date.parse(since)) / 1000));
+  try { await kv.put(VISION_KEY, JSON.stringify({ since, v }), { expirationTtl: ttl }); } catch { /* best effort */ }
 }

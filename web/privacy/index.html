@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy · Shorts Atlas</title>
+<meta name="description" content="What Shorts Atlas stores, for how long, and how it uses YouTube API Services.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="page">
+  <header class="nav">
+    <a class="wordmark" href="/"><span class="mark-dot" aria-hidden="true"></span>Shorts Atlas</a>
+    <nav aria-label="Sections">
+      <a href="/">Atlas</a>
+      <a href="/daily/">Daily</a>
+      <a href="https://github.com/gccodesai/shorts-atlas#readme">About</a>
+    </nav>
+  </header>
+
+  <main class="prose">
+    <p class="eyebrow">Last updated 22 December 2026</p>
+    <h1>Privacy</h1>
+    <p>Shorts Atlas has no accounts, no sign-in and no advertising, and it doesn't use cookies. It is a personal, non-commercial project.</p>
+
+    <h2>YouTube API Services</h2>
+    <p>Shorts Atlas uses YouTube API Services to find Shorts and play them. By using Shorts Atlas you agree to be bound by the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>. Videos play in YouTube's embedded player (privacy-enhanced mode, youtube-nocookie.com), and Google's use of data from the player is covered by the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>
+
+    <h2>What we store, and for how long</h2>
+    <ul>
+      <li><b>Searches.</b> The text you search for is checked in your browser and on our server. Searches that contain personal details (email addresses, phone numbers, @handles, links) are refused and never sent anywhere. To answer repeat searches without asking YouTube again, a search and its results (video IDs, titles, channel names, thumbnails and the place shown on the map) are cached for up to 24 hours, filed under a one-way hash of the search. Nothing links a search to you.</li>
+      <li><b>Ready-made maps.</b> A few curated themes are refreshed by a scheduled job and kept for up to 3 days.</li>
+      <li><b>Daily puzzles.</b> Each day's puzzle (video IDs, titles and answer locations) is kept for 15 days, so Shorts aren't repeated. A video ID and a one-word verdict from our frame check are kept for up to 30 days; that list is cleared every 30 days.</li>
+      <li><b>Your game progress</b> (guesses, scores, streak) stays in your own browser (local storage). It is never sent to us. Clearing your browser's site data deletes it.</li>
+      <li><b>Logs</b> record only outcomes and timings (for example "ok" or "blocked"), never the search text or your IP address. Rate limiting uses a salted hash of your IP address, held in memory for 10 minutes and never written down.</li>
+      <li><b>Visitor counts</b> come from Cloudflare Web Analytics, which counts page views without cookies and without identifying visitors.</li>
+    </ul>
+
+    <h2>Who processes data</h2>
+    <p>The site and API run on Cloudflare (Pages, Workers, Workers KV, Workers AI). Video data comes from YouTube (Google). Map tiles come from OpenFreeMap. Workers AI is used to read the location from a video's title, tags and description, and to check a frame from the middle of daily-game candidates; it receives that video data only, never anything about you.</p>
+
+    <h2>Questions or deletion</h2>
+    <p>We hold nothing that identifies you, so there is nothing to look up or delete. Shorts Atlas never asks for access to your YouTube or Google account, so there is no access to revoke either. For questions, open an issue on <a href="https://github.com/gccodesai/shorts-atlas/issues">GitHub</a>.</p>
+  </main>
+
+  <footer class="foot">
+    <span>Video data from YouTube.</span>
+    <a href="https://github.com/gccodesai/shorts-atlas">Source on GitHub</a>
+  </footer>
+</div>
+</body>
+</html>

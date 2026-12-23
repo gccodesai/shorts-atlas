@@ -188,8 +188,11 @@ The real injection risk is third-party text (video titles), so the page only eve
 with `textContent`, and a strict Content Security Policy (`web/_headers`) allows scripts from
 this site and Turnstile only.
 
-**Privacy:** no accounts, no cookies, no analytics. Logs record outcomes only (`blocked`,
-`ok`, `quota`, timing): never the query or the IP. Videos play through
+**Privacy** ([privacy page](https://shorts-atlas.pages.dev/privacy/)): no accounts, no cookies.
+Visitor counts come from cookie-free Cloudflare Web Analytics. Logs record outcomes only
+(`blocked`, `ok`, `quota`, timing): never the query or the IP. Stored YouTube data stays well
+inside the API policies' 30-day limit: searches 24 h, theme maps 3 days, daily puzzles 15 days,
+frame-check verdicts cleared every 30 days. Videos play through
 `youtube-nocookie.com`, and fonts and the map library are self-hosted.
 
 **Why 64 characters?** Long enough for nearly every song title, short enough to stop pasted
@@ -201,7 +204,7 @@ percentile of title lengths in a public music dataset)._
 ```bash
 git clone https://github.com/gccodesai/shorts-atlas.git && cd shorts-atlas
 npm install
-npm test                 # 88 tests, offline, fake YouTube API and fake model
+npm test                 # 89 tests, offline, fake YouTube API and fake model
 npm run serve            # http://localhost:8080 (demo mode: sample places, no API key needed;
                          # share links /s/... need Cloudflare Pages, so locally use ?q=...)
 ```

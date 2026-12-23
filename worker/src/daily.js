@@ -23,7 +23,9 @@ import { namesakes } from './aigeo.js';
 export const LAUNCH = '2026-12-16';       // Daily #1
 export const ROUNDS = 5;
 export const MIN_ROUNDS = 3;
-export const DAILY_TTL = 60 * 60 * 24 * 4; // keep a few days, so late players can finish
+// 15 days: late players can finish, and the no-repeats check sees the last 14 days' puzzles
+// (YouTube's policies allow storing API data for up to 30 days).
+export const DAILY_TTL = 60 * 60 * 24 * 15;
 const SPACING_KM = [1500, 800, 300];
 const YT_ID = /^[\w-]{11}$/;
 

@@ -58,10 +58,25 @@ test('the vision job checks a few unchecked fair Shorts and stores the verdicts'
   const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v.key + '\n')))].map((b) => b.toString(16).padStart(2, '0')).join('');
   store.set(searchKey(hash), JSON.stringify({ results }));
   store.set('trending:v1', JSON.stringify([{ q: 'night walks', n: 3, placed: 3, updatedAt: new Date().toISOString() }]));
-  store.set('vision:v1', JSON.stringify({ bbbbbbbbbbb: 0 }));
+  store.set('vision:v1', JSON.stringify({ since: new Date().toISOString(), v: { bbbbbbbbbbb: 0 } }));
   const seen = [];
   const run = async (m, input) => { seen.push(input); return { response: '{"kind":"graphic"}' }; };
   const stats = await runVision({}, { kv, aiRun: run, fetch: async () => jpeg() });
   assert.equal(stats.tried, 1, 'only the unchecked, fair one');
-  assert.deepEqual(JSON.parse(store.get('vision:v1')), { bbbbbbbbbbb: 0, aaaaaaaaaaa: 0 });
+  assert.deepEqual(JSON.parse(store.get('vision:v1')).v, { bbbbbbbbbbb: 0, aaaaaaaaaaa: 0 });
+});
+
+test("frame verdicts are forgotten after 30 days (YouTube's limit for stored data)", async () => {
+  const { readVerdicts, writeVerdicts } = await import('../worker/src/vision.js');
+  const store = new Map();
+  const puts = [];
+  const kv = { get: async (k) => (store.has(k) ? JSON.parse(store.get(k)) : null), put: async (k, v, o) => { puts.push(o); store.set(k, v); } };
+  const day = 86400000;
+  const t0 = Date.parse('2026-12-01T00:00:00Z');
+  await writeVerdicts(kv, { aaaaaaaaaaa: 2 }, t0);
+  assert.deepEqual(await readVerdicts(kv, t0 + 10 * day), { aaaaaaaaaaa: 2 });
+  await writeVerdicts(kv, { aaaaaaaaaaa: 2, bbbbbbbbbbb: 1 }, t0 + 10 * day);
+  assert.ok(puts[1].expirationTtl <= 20 * 86400, 'the list still expires 30 days after it was started');
+  assert.deepEqual(await readVerdicts(kv, t0 + 30 * day), {}, 'starts over');
+  assert.deepEqual(await readVerdicts(kv, t0 + 10 * day, ), { aaaaaaaaaaa: 2, bbbbbbbbbbb: 1 });
 });
