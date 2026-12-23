@@ -13,6 +13,7 @@
 <meta property="og:image" content="https://shorts-atlas.pages.dev/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Shorts Atlas Daily: where was this filmed?">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/vendor/maplibre-gl.css">
@@ -78,8 +79,14 @@
       <button id="share-result" type="button" class="primary">Share my score</button>
       <a href="/" class="secondary">Explore the atlas</a>
     </div>
+    <section id="compare" class="compare" hidden aria-labelledby="compare-title">
+      <h3 id="compare-title">Today's players</h3>
+      <p id="compare-line" class="compare-line"></p>
+      <div id="compare-chart" class="compare-chart" role="img"></div>
+      <div class="compare-axis" aria-hidden="true"><span>0</span><span id="compare-axis-max"></span></div>
+    </section>
     <ol id="done-rounds" class="done-rounds"></ol>
-    <p class="small">New puzzle at 00:00 UTC. Your guesses stay in this browser; nothing is sent to anyone.</p>
+    <p class="small">New puzzle at 00:00 UTC. Your guesses are scored on our server and only your distances join today's anonymous tally; nothing identifies you. <a href="/privacy/">Privacy</a></p>
   </section>
 
   <p id="daily-error" class="error daily-error" role="alert"></p>

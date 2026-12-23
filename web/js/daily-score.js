@@ -27,6 +27,32 @@ export function formatKm(d) {
   return `${Math.round(d).toLocaleString('en-US')} km away`;
 }
 
+// A finished game's guesses in a share link: latitude and longitude as signed 16-bit
+// hundredths of a degree (about 1 km), base64url. Decoded and re-scored by the Worker
+// (worker/src/results.js), which draws the link's preview image.
+export function encodeGuesses(guesses) {
+  const bytes = new Uint8Array(guesses.length * 4);
+  const dv = new DataView(bytes.buffer);
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v) || 0));
+  const wrap = (lon) => ((((Number(lon) || 0) + 180) % 360) + 360) % 360 - 180;
+  guesses.forEach((g, i) => {
+    dv.setInt16(i * 4, Math.round(clamp(g.lat, -90, 90) * 100));
+    dv.setInt16(i * 4 + 2, Math.round(clamp(wrap(g.lon), -180, 180) * 100));
+  });
+  let s = '';
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** Share of other players with a lower score (percent), from the tally's 21-bucket histogram. */
+export function beatShare(scores, total, max) {
+  const n = scores.reduce((a, b) => a + b, 0);
+  if (n < 6) return null;
+  const mine = Math.min(scores.length - 1, Math.floor((total / max) * (scores.length - 1) + 1e-9));
+  const below = scores.slice(0, mine).reduce((a, b) => a + b, 0);
+  return Math.round(((below + (scores[mine] - 1) / 2) / (n - 1)) * 100);
+}
+
 export function shareText(number, rounds, url) {
   const total = rounds.reduce((n, r) => n + r.points, 0);
   return [

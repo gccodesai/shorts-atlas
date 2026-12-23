@@ -38,3 +38,27 @@ export function applyMeta(html, meta) {
   }
   return out;
 }
+
+// ---------- daily results: /d/<date>/<code> ----------
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const CODE = /^[A-Za-z0-9_-]{6,48}$/;
+
+/** {date, code} from a daily-result share path, or null. */
+export function dailyFromPath(pathname) {
+  const m = /^\/d\/([^/]+)\/([^/]+)\/?$/.exec(pathname);
+  if (!m || !DATE.test(m[1]) || !CODE.test(m[2])) return null;
+  return { date: m[1], code: m[2] };
+}
+
+export function dailyShareMeta({ date, code }, { site, api }) {
+  const title = 'Shorts Atlas Daily: where was this filmed?';
+  return {
+    title: `${title} · Shorts Atlas`,
+    'og:title': 'Can you beat my score? Shorts Atlas Daily',
+    description: 'Five YouTube Shorts a day. Watch each one, guess on the map where it was filmed, and beat my score.',
+    'og:url': `${site}/d/${date}/${code}`,
+    'og:image': `${api}/api/daily/card?date=${date}&g=${code}`,
+    'og:image:height': '630',
+    'og:image:alt': 'A Shorts Atlas Daily score with a coloured row, one square per round',
+  };
+}

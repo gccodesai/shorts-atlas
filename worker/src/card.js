@@ -8,6 +8,7 @@
 // with a small deflate encoder (run lengths + fixed Huffman codes, which suits flat
 // colour rows) and copy every other strip's compressed bytes unchanged. No dependencies.
 import { CARD } from './card-assets.js';
+import { DAILY_CARD } from './card-assets-daily.js';
 
 const LEVELS = 15; // 16-step blend ramps: level 0 = background, 15 = full colour
 
@@ -19,17 +20,24 @@ function fromB64(s) {
   return out;
 }
 
-let cached = null;
-function assets() {
-  cached ||= {
-    glyphs: fromB64(CARD.glyphs),
-    glyphCache: new Map(),
-    palette: fromB64(CARD.palette),
-    baseClass: fromB64(CARD.baseClass),
-    segs: fromB64(CARD.segs),
-    rle: fromB64(CARD.rle),
-  };
-  return cached;
+// Decoded assets per card design (the search card, the daily-results card).
+const decoded = new Map();
+function assets(C) {
+  let a = decoded.get(C);
+  if (!a) {
+    a = {
+      C,
+      glyphs: fromB64(C.glyphs),
+      glyphCache: new Map(),
+      palette: fromB64(C.palette),
+      baseClass: fromB64(C.baseClass),
+      segs: fromB64(C.segs),
+      rle: fromB64(C.rle),
+      rampOf: rampIndex(C),
+    };
+    decoded.set(C, a);
+  }
+  return a;
 }
 
 /** One glyph's coverage levels (0-15), decoded from run lengths on first use. */
@@ -37,7 +45,7 @@ function glyph(a, fontKey, ch) {
   const key = fontKey + ch;
   let g = a.glyphCache.get(key);
   if (g) return g;
-  const [w, h, , , , off, len] = CARD.fonts[fontKey][ch];
+  const [w, h, , , , off, len] = a.C.fonts[fontKey][ch];
   g = new Uint8Array(w * h);
   for (let i = off, o = 0; i < off + len; i += 2) { g.fill(a.glyphs[i], o, o + a.glyphs[i + 1]); o += a.glyphs[i + 1]; }
   a.glyphCache.set(key, g);
@@ -47,18 +55,20 @@ function glyph(a, fontKey, ch) {
 /** The card's pixels, decoded from the background one 8-row strip at a time, on first touch. */
 class Canvas {
   constructor(a) {
+    const C = a.C;
     this.a = a;
-    this.px = new Uint8Array(CARD.w * CARD.h);
-    this.touched = new Uint8Array(Math.ceil(CARD.h / CARD.band));
+    this.px = new Uint8Array(C.w * C.h);
+    this.touched = new Uint8Array(Math.ceil(C.h / C.band));
   }
   touch(y) {
-    const b = (y / CARD.band) | 0;
+    const C = this.a.C;
+    const b = (y / C.band) | 0;
     if (this.touched[b]) return;
     this.touched[b] = 1;
     const { rle } = this.a;
-    for (let row = b * CARD.band, end = Math.min(CARD.h, row + CARD.band); row < end; row++) {
-      let o = row * CARD.w;
-      for (let i = CARD.rowOff[row], stop = CARD.rowOff[row + 1]; i < stop; i += 2) {
+    for (let row = b * C.band, end = Math.min(C.h, row + C.band); row < end; row++) {
+      let o = row * C.w;
+      for (let i = C.rowOff[row], stop = C.rowOff[row + 1]; i < stop; i += 2) {
         this.px.fill(rle[i], o, o + rle[i + 1]);
         o += rle[i + 1];
       }
@@ -67,8 +77,8 @@ class Canvas {
 }
 
 /** Width in px of text in one of the pre-rendered fonts, or null if a character is missing. */
-export function measure(fontKey, text) {
-  const f = CARD.fonts[fontKey];
+export function measure(fontKey, text, C = CARD) {
+  const f = C.fonts[fontKey];
   let w = 0;
   for (const ch of text) {
     const g = f[ch];
@@ -80,8 +90,9 @@ export function measure(fontKey, text) {
 
 function drawText(cv, fontKey, text, x, baseline, rampStart) {
   const { a, px } = cv;
-  const f = CARD.fonts[fontKey];
-  const { w: W } = CARD;
+  const C = a.C;
+  const f = C.fonts[fontKey];
+  const { w: W } = C;
   let pen = x;
   for (const ch of text) {
     const [gw, gh, ox, oy, adv] = f[ch];
@@ -90,7 +101,7 @@ function drawText(cv, fontKey, text, x, baseline, rampStart) {
     const y0 = baseline + oy;
     for (let gy = 0; gy < gh; gy++) {
       const y = y0 + gy;
-      if (y < 0 || y >= CARD.map.y0) continue; // text lives in the top band only
+      if (y < 0 || y >= C.map.y0) continue; // text lives in the top band only
       cv.touch(y);
       const row = y * W;
       const src = gy * gw;
@@ -109,10 +120,10 @@ function drawText(cv, fontKey, text, x, baseline, rampStart) {
 }
 
 const PIN_COLOUR = { exact: 'ink', place: 'ink', ai: 'violet', country: 'muted' };
-const RAMP_OF = (() => {
+function rampIndex(C) {
   // palette index -> {colour, cls, level} for indexes inside the pin ramps
   const m = new Map();
-  for (const [colour, starts] of Object.entries(CARD.starts)) {
+  for (const [colour, starts] of Object.entries(C.starts)) {
     if (!Array.isArray(starts)) continue;
     const [ocean, land] = starts;
     for (let l = 0; l < 16; l++) {
@@ -121,26 +132,27 @@ const RAMP_OF = (() => {
     }
   }
   return m;
-})();
+}
 
 // The brand dot in the text band, drawn at render time so its coral is exact (the 128-colour
 // background palette has no room for a 10 px dot). Uses the query ramp: coral over paper.
 function drawBrandDot(cv, x, y, r) {
-  const start = CARD.starts.query;
+  const C = cv.a.C;
+  const start = C.starts.query;
   for (let yy = Math.floor(y - r - 1); yy <= Math.ceil(y + r + 1); yy++) {
     cv.touch(yy);
     for (let xx = Math.floor(x - r - 1); xx <= Math.ceil(x + r + 1); xx++) {
       const cover = Math.min(1, Math.max(0, r + 0.5 - Math.hypot(xx + 0.5 - x, yy + 0.5 - y)));
       const level = Math.round(cover * LEVELS);
-      if (level) cv.px[yy * CARD.w + xx] = start + level;
+      if (level) cv.px[yy * C.w + xx] = start + level;
     }
   }
 }
 
 function drawPin(cv, x, y, colour, r = 5.5) {
   const { a, px } = cv;
-  const { w: W, map } = CARD;
-  const [oceanStart, landStart] = CARD.starts[colour];
+  const { w: W, map } = a.C;
+  const [oceanStart, landStart] = a.C.starts[colour];
   for (let yy = Math.floor(y - r - 1); yy <= Math.ceil(y + r + 1); yy++) {
     if (yy < map.y0 + 4 || yy >= map.y1 - 4) continue; // stay inside the map frame
     cv.touch(yy);
@@ -156,7 +168,7 @@ function drawPin(cv, x, y, colour, r = 5.5) {
       let curLevel = 0;
       if (cur < 128) cls = a.baseClass[cur];
       else {
-        const info = RAMP_OF.get(cur);
+        const info = a.rampOf.get(cur);
         cls = info ? info.cls : 1;
         if (info && info.colour === colour) curLevel = info.level;
         else if (info && level < 8) continue; // keep the pin already drawn underneath
@@ -166,8 +178,8 @@ function drawPin(cv, x, y, colour, r = 5.5) {
   }
 }
 
-export function project(lon, lat) {
-  const { map } = CARD;
+export function project(lon, lat, C = CARD) {
+  const { map } = C;
   return [map.x0 + (lon + 180) * map.s, map.y0 + (map.lat0 - lat) * map.s];
 }
 
@@ -195,7 +207,7 @@ export function fitQuery(query) {
  * @returns Uint8Array PNG
  */
 export async function renderCard(query, results) {
-  const cv = new Canvas(assets());
+  const cv = new Canvas(assets(CARD));
 
   // A query in a script we have no glyphs for (e.g. 東京) still gets a complete headline.
   drawBrandDot(cv, CARD.brandDot.x, CARD.brandDot.y, CARD.brandDot.r);
@@ -216,8 +228,60 @@ export async function renderCard(query, results) {
   return encodePng(cv);
 }
 
+// A filled square in the text band (the daily card's result row), in a pin colour's
+// paper ramp, with softly anti-aliased corners.
+function drawSquare(cv, x, y, size, colour, radius = 6) {
+  const C = cv.a.C;
+  const start = C.starts[colour][0];
+  for (let yy = Math.floor(y); yy < Math.ceil(y + size); yy++) {
+    if (yy < 0 || yy >= C.map.y0) continue;
+    cv.touch(yy);
+    for (let xx = Math.floor(x); xx < Math.ceil(x + size); xx++) {
+      // distance outside the rounded rectangle, for anti-aliased corners
+      const dx = Math.max(x + radius - (xx + 0.5), 0, xx + 0.5 - (x + size - radius));
+      const dy = Math.max(y + radius - (yy + 0.5), 0, yy + 0.5 - (y + size - radius));
+      const cover = Math.min(1, Math.max(0, radius + 0.5 - Math.hypot(dx, dy)));
+      const level = Math.round(cover * LEVELS);
+      if (level) cv.px[yy * C.w + xx] = start + level;
+    }
+  }
+}
+
+export const BAND_COLOUR = ['green', 'yellow', 'orange', 'red']; // same bands as the emoji grid
+
+/**
+ * The daily-results card: spoiler-free (the player's guesses, coloured by how close they
+ * were, never the answers), so it can be shared on the day.
+ * @param r {number, dateLabel, total, max, rounds: [{band: 0..3, guess: {lat, lon} | null}]}
+ * @returns Uint8Array PNG
+ */
+export async function renderDailyCard(r) {
+  const C = DAILY_CARD;
+  const cv = new Canvas(assets(C));
+  drawBrandDot(cv, C.brandDot.x, C.brandDot.y, C.brandDot.r);
+  const score = `${r.total.toLocaleString('en-US')} / ${r.max.toLocaleString('en-US')}`;
+  drawText(cv, 'q1', score, C.score.x, C.score.baseline, C.starts.query);
+  const sw = measure('q1', score, C) || 0;
+  const size = C.squares.size;
+  let x = C.score.x + sw + C.squares.gapAfterScore;
+  for (const round of r.rounds) {
+    drawSquare(cv, x, C.squares.y, size, BAND_COLOUR[round.band] || 'red');
+    x += size + C.squares.gap;
+  }
+  const stats = `Daily #${r.number} · ${r.dateLabel}`;
+  const tw = measure('s', stats, C);
+  if (tw !== null) drawText(cv, 's', stats, C.stats.right - tw, C.stats.baseline, C.starts.stats);
+  for (const round of r.rounds) {
+    if (!round.guess) continue;
+    const [px, py] = project(round.guess.lon, round.guess.lat, C);
+    drawPin(cv, px, py, BAND_COLOUR[round.band] || 'red', 9);
+  }
+  return encodePng(cv);
+}
+
 function encodePng(cv) {
-  const { w: W, h: H, band: B } = CARD;
+  const C = cv.a.C;
+  const { w: W, h: H, band: B } = C;
   const z = new BitWriter(64 * 1024);
   z.bytes(Uint8Array.of(0x78, 0x01)); // zlib header
   let adler = 1;
@@ -235,8 +299,8 @@ function encodePng(cv) {
       deflateFixed(z, view);
       bandAdler = adler32(view);
     } else {
-      z.bytes(cv.a.segs.subarray(CARD.segOff[b], CARD.segOff[b + 1]));
-      bandAdler = CARD.adler[b];
+      z.bytes(cv.a.segs.subarray(C.segOff[b], C.segOff[b + 1]));
+      bandAdler = C.adler[b];
     }
     adler = adler32Combine(adler, bandAdler, len);
   }

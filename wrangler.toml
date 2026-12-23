@@ -30,3 +30,13 @@ ALLOWED_ORIGINS = "https://shorts-atlas.pages.dev"
 #   YOUTUBE_API_KEY   required
 #   TURNSTILE_SECRET  optional, turns on the bot check
 #   RATE_SALT         optional, any random string
+
+# Daily game: one Durable Object per day holds that day's anonymous score tally
+# (free plan: SQLite-backed objects). Deletes itself 15 days later.
+[[durable_objects.bindings]]
+name = "STATS"
+class_name = "DailyStats"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DailyStats"]

@@ -20,7 +20,7 @@
   </header>
 
   <main class="prose">
-    <p class="eyebrow">Last updated 22 December 2026</p>
+    <p class="eyebrow">Last updated 23 December 2026</p>
     <h1>Privacy</h1>
     <p>Shorts Atlas has no accounts, no sign-in and no advertising, and it doesn't use cookies. It is a personal, non-commercial project.</p>
 
@@ -32,7 +32,9 @@
       <li><b>Searches.</b> The text you search for is checked in your browser and on our server. Searches that contain personal details (email addresses, phone numbers, @handles, links) are refused and never sent anywhere. To answer repeat searches without asking YouTube again, a search and its results (video IDs, titles, channel names, thumbnails and the place shown on the map) are cached for up to 24 hours, filed under a one-way hash of the search. Nothing links a search to you.</li>
       <li><b>Ready-made maps.</b> A few curated themes are refreshed by a scheduled job and kept for up to 3 days.</li>
       <li><b>Daily puzzles.</b> Each day's puzzle (video IDs, titles and answer locations) is kept for 15 days, so Shorts aren't repeated. A video ID and a one-word verdict from our frame check are kept for up to 30 days; that list is cleared every 30 days.</li>
-      <li><b>Your game progress</b> (guesses, scores, streak) stays in your own browser (local storage). It is never sent to us. Clearing your browser's site data deletes it.</li>
+      <li><b>Your game progress</b> (guesses, scores, streak) stays in your own browser (local storage). Clearing your browser's site data deletes it.</li>
+      <li><b>Daily scores.</b> When you finish the daily game, your guesses are sent once so our server can score them against the answers. Only your total and your distance in each round are added to that day's anonymous tally (counts per score range and per distance range), which is deleted 15 days later. Where you guessed is not kept. To avoid counting the same player twice, a salted hash of your IP address is held in memory for that day's tally and never written down.</li>
+      <li><b>Share links.</b> A daily-result link carries your guesses in the link itself, so the preview image can be drawn without storing anything. Whoever you send it to can see them once that day's puzzle is over.</li>
       <li><b>Logs</b> record only outcomes and timings (for example "ok" or "blocked"), never the search text or your IP address. Rate limiting uses a salted hash of your IP address, held in memory for 10 minutes and never written down.</li>
       <li><b>Visitor counts</b> come from Cloudflare Web Analytics, which counts page views without cookies and without identifying visitors.</li>
     </ul>

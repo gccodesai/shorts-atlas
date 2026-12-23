@@ -204,7 +204,7 @@ percentile of title lengths in a public music dataset)._
 ```bash
 git clone https://github.com/gccodesai/shorts-atlas.git && cd shorts-atlas
 npm install
-npm test                 # 89 tests, offline, fake YouTube API and fake model
+npm test                 # 96 tests, offline, fake YouTube API and fake model
 npm run serve            # http://localhost:8080 (demo mode: sample places, no API key needed;
                          # share links /s/... need Cloudflare Pages, so locally use ?q=...)
 ```
@@ -285,8 +285,21 @@ https://shorts-atlas.pages.dev/daily/
   apart where possible (then 800, then 300, so a day still gets five rounds), from the ready-made theme maps already in the cache. No extra YouTube quota;
   the scheduled job builds it once a day.
 - **No peeking**: the puzzle API returns video IDs only; each answer is fetched after the guess.
+- **How did everyone else do?** On finishing, the guesses are sent once; the Worker
+  re-scores them against the stored answers (so a score can't be made up) and adds only the
+  total and each round's distance to that day's anonymous tally, kept in one Durable Object
+  per day (free plan, SQLite-backed) that deletes itself after 15 days. The player sees the
+  day's score histogram, the share of players they beat, and how close half the players got
+  in each round.
+- **Result cards.** "Share my score" links to `/d/<date>/<code>`, where the code is the
+  guesses themselves (27 characters for five rounds), so nothing is stored to make a card. The
+  Worker re-scores them and draws a 1200x630 card with the same renderer as the search cards:
+  score, a colour row like the emoji grid, and, once that day is over, the guesses on the
+  map coloured by how close they were. On the day itself the map stays empty: a green pin
+  would give an answer away.
 - **Private**: no accounts. Progress, streaks and guesses live in the player's browser
-  (localStorage), and nothing about a player is sent or stored.
+  (localStorage); see [the privacy page](https://shorts-atlas.pages.dev/privacy/) for what the
+  tally keeps.
 
 ### Share cards: a PNG per search, drawn in ~4 ms
 
@@ -334,7 +347,8 @@ worker/src/
   share.js        # per-search link-preview tags, used by the Pages Function
   daily.js        # daily puzzle: fair-round rules, seeded picking, answers
   vision.js       # vision check of daily candidates (is it real footage of a place?)
-functions/s/      # Cloudflare Pages Function for /s/<query> share links
+  results.js      # daily results: re-scoring, share codes, the anonymous tally (Durable Object)
+functions/s/, d/  # Cloudflare Pages Functions for /s/<query> and /d/<date>/<code> share links
   guardrails.js   # input checks, shared with the browser
   youtube.js      # 3-call YouTube client, Shorts filter (≤ 3 min, embeddable)
   geocode.js      # recording location → place name → channel country
@@ -357,7 +371,8 @@ tests/            # node:test, no network, fake YouTube and fake model
 - [x] Survive a traffic spike: global KV cache, scheduled theme maps, "Ready now" fallback
 - [x] Per-search share cards (a preview image of that search's map)
 - [x] Daily "guess where this was filmed" game with a shareable score
-- [ ] A share card for daily results (your guesses and the answers, drawn on the map)
+- [x] A share card for daily results (spoiler-free on the day)
+- [x] "How did everyone else do?": anonymous daily tally in a Durable Object
 - [x] LLM geocoder for titles the gazetteer misses, measured against the rule-based one
 - [x] Choose the geocoder mode from evals (run 2: ai-verified)
 - [x] Choose 8B vs 70B from run 3: 8B (91% vs 100% useful pins at 1/7 the Neurons and 1/5 the latency)

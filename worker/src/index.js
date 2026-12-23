@@ -4,6 +4,9 @@
 //   GET  /api/card?q=   1200x630 PNG share card of a search's map (cached results only)
 //   GET  /api/daily     today's "where was this filmed?" puzzle (videos only, no answers)
 //   POST /api/daily/answer {date, round}  one round's answer, after the player guesses
+//   POST /api/daily/score {date, g}  re-score a finished game, add it to today's anonymous tally
+//   GET  /api/daily/stats?date=      today's tally (players, score histogram, median distances)
+//   GET  /api/daily/card?date=&g=    1200x630 PNG of a daily result (spoiler-free on the day)
 //   GET  /api/health    setup check
 //   scheduled           every 2 h at :17: refresh one curated theme map, build today's puzzle
 //                       every 2 h at :47: vision-check a few daily candidates (vision.js)
@@ -14,8 +17,10 @@ import { searchShorts, QuotaError } from './youtube.js';
 import { DEFAULT_MODEL, DEFAULT_BATCH } from './aigeo.js';
 import { getCached, putCached, searchKey, readTrending, writeTrending, SEARCH_TTL, TRENDING_TTL } from './store.js';
 import { nextTheme } from './trending.js';
-import { renderCard } from './card.js';
-import { buildDaily, publicPuzzle, answer, dailyKey, todayUTC, isDate, isFair, fairTier, DAILY_TTL, HISTORY_DAYS } from './daily.js';
+import { renderCard, renderDailyCard } from './card.js';
+import { decodeGuesses, scoreGuesses, emptyTally, summary } from './results.js';
+export { DailyStats } from './results.js';
+import { buildDaily, publicPuzzle, answer, dailyKey, todayUTC, isDate, isFair, fairTier, puzzleNumber, DAILY_TTL, HISTORY_DAYS } from './daily.js';
 import { checkFrames, readVerdicts, writeVerdicts, PER_RUN, VISION_MODEL } from './vision.js';
 
 export const VISION_CRON = '47 */2 * * *';
@@ -69,7 +74,8 @@ export async function handle(request, env, ctx = { waitUntil() {} }, deps = {}) 
     return json({ themes: trendingSummary(await readTrending(stores(env, deps), deps.now?.() ?? Date.now())) }, 200, cors);
   }
   if (url.pathname === '/api/card' && request.method === 'GET') return card(url, env, ctx, deps);
-  if (url.pathname === '/api/daily' || url.pathname === '/api/daily/answer') return daily(request, url, env, cors, deps);
+  if (url.pathname === '/api/daily/card' && request.method === 'GET') return dailyCard(url, env, ctx, deps);
+  if (url.pathname.startsWith('/api/daily')) return daily(request, url, env, cors, deps);
   if (url.pathname !== '/api/search') return json({ code: 'not_found' }, 404, cors);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
   if (request.method !== 'POST') return json({ code: 'method' }, 405, cors);
@@ -277,7 +283,98 @@ async function daily(request, url, env, cors, deps) {
     if (!a) return json({ code: 'not_found', message: 'No such round.' }, 404, cors);
     return json(a, 200, cors);
   }
+
+  if (url.pathname === '/api/daily/score' && request.method === 'POST') {
+    let body;
+    try {
+      const text = await request.text();
+      if (text.length > 256) return json({ code: 'too_large' }, 413, cors);
+      body = JSON.parse(text);
+    } catch {
+      return json({ code: 'bad_json', message: 'Bad request.' }, 400, cors);
+    }
+    // Only recent puzzles count toward a tally (today, or yesterday's for late finishers).
+    if (!isDate(body?.date) || body.date > today || Date.parse(today) - Date.parse(body.date) > 86400000) {
+      return json({ code: 'bad_date', message: 'That puzzle is closed.' }, 400, cors);
+    }
+    const hit = await getCached(dailyKey(body.date), st);
+    const scored = hit && scoreGuesses(hit.data, decodeGuesses(body.g));
+    if (!scored) return json({ code: 'bad_request', message: 'Bad request.' }, 400, cors);
+    const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const who = await sha256(`${ip}|${body.date}|${env.RATE_SALT || ''}`);
+    if (!allow(who, deps.now?.() ?? Date.now())) return json({ code: 'rate_limited', message: 'Too many requests.' }, 429, cors);
+    const stats = await tally(env, deps, body.date, scored.rounds.length, { who, scored: stripped(scored) });
+    return json({ total: scored.total, max: scored.max, stats }, 200, cors);
+  }
+
+  if (url.pathname === '/api/daily/stats' && request.method === 'GET') {
+    const date = url.searchParams.get('date') || today;
+    if (!isDate(date) || date > today || Date.parse(today) - Date.parse(date) > 3 * 86400000) {
+      return json({ code: 'bad_date', message: 'No puzzle for that day.' }, 400, cors);
+    }
+    const rounds = Math.min(9, Math.max(1, Number(url.searchParams.get('rounds')) || 5));
+    const stats = await tally(env, deps, date, rounds, null);
+    return json({ stats }, 200, { ...cors, 'Cache-Control': 'public, max-age=60' });
+  }
   return json({ code: 'method' }, 405, cors);
+}
+
+// The tally keeps distances only, never where anyone guessed.
+const stripped = (scored) => ({ total: scored.total, max: scored.max, rounds: scored.rounds.map((r) => ({ km: r.km })) });
+
+/** Add to (or read) a day's anonymous tally in its Durable Object; null if not configured. */
+async function tally(env, deps, date, rounds, entry) {
+  const ns = deps.stats ?? env.STATS;
+  if (!ns) return entry ? summary(emptyTally(rounds), null) : null;
+  try {
+    const stub = ns.get(ns.idFromName(`daily:${date}`));
+    const res = await stub.fetch(`https://tally/${entry ? 'add' : 'read'}?rounds=${rounds}`, entry
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry) }
+      : undefined);
+    return res.ok ? await res.json() : null;
+  } catch (e) {
+    log({ outcome: 'tally_error', error: String(e?.message || e).slice(0, 120) });
+    return null;
+  }
+}
+
+/**
+ * A daily result as a link-preview image. Re-scored from the guesses in the URL; on the
+ * puzzle's own day the guesses aren't drawn (a pin near the answer would spoil it), only
+ * the score and the colour row. No origin check: crawlers fetch it.
+ */
+async function dailyCard(url, env, ctx, deps) {
+  const date = url.searchParams.get('date') || '';
+  const code = url.searchParams.get('g') || '';
+  const today = todayUTC(deps.now?.() ?? Date.now());
+  const st = stores(env, deps);
+  const spoilerFree = date >= today;
+  const l1 = new Request(`https://cache.shorts-atlas/daily-card/v1/${date}/${code}/${spoilerFree ? 's' : 'p'}`);
+  try {
+    if (!isDate(date) || date > today) throw new Error('bad date');
+    if (st.cache) {
+      const hit = await st.cache.match(l1);
+      if (hit) return hit;
+    }
+    const hit = await getCached(dailyKey(date), st);
+    const scored = hit && scoreGuesses(hit.data, decodeGuesses(code));
+    if (!scored) throw new Error('no such result');
+    const png = await renderDailyCard({
+      number: puzzleNumber(date),
+      dateLabel: new Date(`${date}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }),
+      total: scored.total, max: scored.max,
+      rounds: scored.rounds.map((r) => ({ band: r.band, guess: spoilerFree ? null : r.guess })),
+    });
+    const res = new Response(png, { headers: {
+      'Content-Type': 'image/png', 'Cache-Control': `public, max-age=${CARD_TTL}`, 'X-Content-Type-Options': 'nosniff',
+    } });
+    if (st.cache) ctx.waitUntil(st.cache.put(l1, res.clone()).catch(() => {}));
+    log({ outcome: 'daily_card', bytes: png.length });
+    return res;
+  } catch (e) {
+    log({ outcome: 'daily_card_error', error: String(e?.message || e).slice(0, 120) });
+    return Response.redirect(`${siteUrl(env)}/og-image.png`, 302);
+  }
 }
 
 /**

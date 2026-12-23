@@ -1,6 +1,7 @@
 """Pre-renders everything static about a share card, once, at build time.
 
-Writes worker/src/card-assets.js, which the Worker uses to draw a 1200x630 PNG per
+Writes worker/src/card-assets.js (the per-search card) and worker/src/card-assets-daily.js
+(the daily-results card), which the Worker uses to draw a 1200x630 PNG per
 search in a few milliseconds (the free plan allows 10 ms of CPU per request):
   - the background (branding, headline, world map) as an 8-bit palette image,
   - a 256-colour palette: 0-127 for the background, 128-255 as blend ramps for the
@@ -38,6 +39,11 @@ CORAL = (0xF0, 0x5A, 0x3B)
 MUTED = (0x6E, 0x6A, 0x63)
 GREY = (0x8C, 0x87, 0x7E)
 VIOLET = (0x5B, 0x4B, 0xDB)
+# Daily-results bands, matching the emoji grid (🟩🟨🟧🟥), tuned to read on paper.
+GREEN = (0x2F, 0x9E, 0x5B)
+YELLOW = (0xE2, 0xB0, 0x10)
+ORANGE = (0xF0, 0x8A, 0x24)
+RED = (0xD9, 0x3F, 0x2B)
 
 # Map: a rounded box filling the lower card; the world is scaled to the box's width and
 # cropped to latitudes 76 N .. ~44 S (where nearly all Shorts are).
@@ -77,7 +83,7 @@ def rings(geom):
             yield from poly
 
 
-def draw_background(land_geojson):
+def draw_background(land_geojson, headline):
     img = Image.new('RGB', (W * SS, H * SS), BG)
     d = ImageDraw.Draw(img)
     for feat in land_geojson['features']:
@@ -99,8 +105,8 @@ def draw_background(land_geojson):
     img = img.resize((W, H), Image.LANCZOS)
 
     d = ImageDraw.Draw(img)
-    d.text((76, 48), 'Shorts Atlas', font=font('geist-sans-latin-600-normal.woff2', 19), fill=INK, anchor='ls')
-    d.text((54, 128), 'Where is the world filming', font=font('geist-sans-latin-500-normal.woff2', 60), fill=INK, anchor='ls')
+    d.text((76, 48), headline['brand'], font=font('geist-sans-latin-600-normal.woff2', 19), fill=INK, anchor='ls')
+    d.text((54, 128), headline['text'], font=font('geist-sans-latin-500-normal.woff2', 60), fill=INK, anchor='ls')
     return img
 
 
@@ -137,36 +143,50 @@ def glyph_set(f):
     return meta, data
 
 
-def main(land_path):
-    land = json.loads(Path(land_path).read_text())
-    rgb = draw_background(land)
-    base = rgb.quantize(colors=128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-    pal = base.getpalette()[:128 * 3]
-    pal += [0] * (128 * 3 - len(pal))
-    base_pal = [tuple(pal[i * 3:i * 3 + 3]) for i in range(128)]
+DESIGNS = {
+    # The per-search card: 128 background colours, pins in ink / violet / grey.
+    'search': {
+        'out': 'card-assets.js', 'export': 'CARD',
+        'headline': {'brand': 'Shorts Atlas', 'text': 'Where is the world filming'},
+        'base_colours': 128, 'pins': [('ink', INK), ('violet', VIOLET), ('muted', GREY)],
+        'fonts': ['q1', 'q2', 's', 'f'],
+        'extra': {'query': QUERY},
+    },
+    # The daily-results card: four result colours need more ramps, so 96 background colours.
+    'daily': {
+        'out': 'card-assets-daily.js', 'export': 'DAILY_CARD',
+        'headline': {'brand': 'Shorts Atlas Daily', 'text': 'Where was this filmed?'},
+        'base_colours': 96, 'pins': [('green', GREEN), ('yellow', YELLOW), ('orange', ORANGE), ('red', RED)],
+        'fonts': ['q1', 's'],
+        'extra': {'score': {'x': 56, 'baseline': 198}, 'squares': {'y': 160, 'size': 40, 'gap': 10, 'gapAfterScore': 32}},
+    },
+}
+FONT_SPECS = {'q1': ('geist-sans-latin-500-normal.woff2', 60), 'q2': ('geist-sans-latin-500-normal.woff2', 40),
+              's': ('geist-mono-latin-400-normal.woff2', 15), 'f': ('geist-sans-latin-400-normal.woff2', 16)}
 
-    ramps = {
-        'query': ramp(BG, CORAL), 'stats': ramp(BG, MUTED),
-        'ink': [ramp(OCEAN, INK), ramp(LAND, INK)],
-        'violet': [ramp(OCEAN, VIOLET), ramp(LAND, VIOLET)],
-        'muted': [ramp(OCEAN, GREY), ramp(LAND, GREY)],
-    }
-    full = base_pal + ramps['query'] + ramps['stats']
-    for k in ('ink', 'violet', 'muted'):
-        full += ramps[k][0] + ramps[k][1]
-    assert len(full) == 256
-    starts = {'query': 128, 'stats': 144, 'ink': [160, 176], 'violet': [192, 208], 'muted': [224, 240]}
+
+def build(land, design):
+    rgb = draw_background(land, design['headline'])
+    nb = design['base_colours']
+    base = rgb.quantize(colors=nb, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    pal = base.getpalette()[:nb * 3]
+    pal += [0] * (nb * 3 - len(pal))
+    base_pal = [tuple(pal[i * 3:i * 3 + 3]) for i in range(nb)]
+
+    full = base_pal + ramp(BG, CORAL) + ramp(BG, MUTED)
+    starts = {'query': nb, 'stats': nb + 16}
+    for name, colour in design['pins']:
+        starts[name] = [len(full), len(full) + 16]
+        full += ramp(OCEAN, colour) + ramp(LAND, colour)
+    assert len(full) == 256, len(full)
 
     # 0 = sits on sea/paper, 1 = on land, borders or anything else: whichever colour is nearer.
     def dist(a, b): return sum((x - y) ** 2 for x, y in zip(a, b))
     base_class = bytes(0 if dist(c, OCEAN) <= dist(c, LAND) else 1 for c in base_pal)
 
     fonts, glyph_bytes = {}, bytearray()
-    for key, name, size in [('q1', 'geist-sans-latin-500-normal.woff2', 60),
-                            ('q2', 'geist-sans-latin-500-normal.woff2', 40),
-                            ('s', 'geist-mono-latin-400-normal.woff2', 15),
-                            ('f', 'geist-sans-latin-400-normal.woff2', 16)]:
-        meta, data = glyph_set(font(name, size))
+    for key in design['fonts']:
+        meta, data = glyph_set(font(*FONT_SPECS[key]))
         for g in meta.values():
             g[5] += len(glyph_bytes)
         glyph_bytes += data
@@ -198,7 +218,7 @@ def main(land_path):
         'w': W, 'h': H,
         'brandDot': {'x': 61, 'y': 41.5, 'r': 5},
         'map': {'x0': MAP_X0, 'y0': MAP_Y0, 'y1': MAP_Y1, 'xMin': BOX[0] + 4, 'xMax': BOX[2] - 4, 's': S, 'lat0': LAT0},
-        'query': QUERY, 'stats': STATS, 'starts': starts,
+        'stats': STATS, 'starts': starts, **design['extra'],
         'palette': b64(bytes(sum(full, ()))),
         'baseClass': b64(base_class),
         'band': BAND,
@@ -207,11 +227,18 @@ def main(land_path):
         'glyphs': b64(bytes(glyph_bytes)),
         'fonts': fonts,
     }
-    out = ROOT / 'worker' / 'src' / 'card-assets.js'
+    out = ROOT / 'worker' / 'src' / design['out']
     out.write_text('// Generated by scripts/build-card-assets.py. Do not edit by hand.\n'
-                   f'export const CARD = {json.dumps(card, ensure_ascii=False, separators=(",", ":"))};\n')
-    rgb.save('/tmp/card-base-preview.png')
-    print(f'wrote {out.relative_to(ROOT)} ({out.stat().st_size // 1024} KB); preview /tmp/card-base-preview.png')
+                   f'export const {design["export"]} = {json.dumps(card, ensure_ascii=False, separators=(",", ":"))};\n')
+    print(f'wrote {out.relative_to(ROOT)} ({out.stat().st_size // 1024} KB)')
+
+
+def main(land_path):
+    land = json.loads(Path(land_path).read_text())
+    for design in DESIGNS.values():
+        build(land, design)
+
+
 
 
 if __name__ == '__main__':

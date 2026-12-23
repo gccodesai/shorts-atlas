@@ -2,7 +2,7 @@
 // Progress, streaks and guesses live only in this browser (localStorage); the API is asked
 // for one round's answer only after the player has locked in a guess.
 import { paperStyle } from './mapstyle.js';
-import { km, points, emoji, formatKm, shareText, pts, MAX_POINTS } from './daily-score.js';
+import { km, points, emoji, formatKm, shareText, pts, MAX_POINTS, encodeGuesses, beatShare } from './daily-score.js';
 
 const CONFIG = window.SHORTS_ATLAS_CONFIG || {};
 const API = (CONFIG.apiUrl || '').replace(/\/api\/search$/, '');
@@ -181,6 +181,63 @@ function finish() {
     return li;
   }));
   $('done-streak').textContent = streakLine(updateStats());
+  compare();
+}
+
+// ---------- how did everyone else do? ----------
+const KM_LABEL = (k) => (k === null || k === undefined ? '' : !Number.isFinite(k) ? 'over 12,000 km' : `within ${k.toLocaleString('en-US')} km`);
+
+async function compare() {
+  if (progress.stats) renderCompare(progress.stats);
+  try {
+    let stats;
+    if (!progress.submitted) {
+      const r = await api('/api/daily/score', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: puzzle.date, g: encodeGuesses(progress.guesses) }),
+      });
+      stats = r.stats;
+      progress.submitted = true;
+    } else {
+      stats = (await api(`/api/daily/stats?date=${puzzle.date}&rounds=${puzzle.rounds.length}`)).stats;
+    }
+    if (stats) { progress.stats = stats; store.set(progressKey(), progress); renderCompare(stats); }
+  } catch { /* the comparison is a bonus: the score screen works without it */ }
+}
+
+function renderCompare(stats) {
+  const box = $('compare');
+  if (!stats?.players) return;
+  const max = puzzle.rounds.length * MAX_POINTS;
+  const mine = total();
+  const beat = beatShare(stats.scores, mine, max);
+  const n = stats.players.toLocaleString('en-US');
+  $('compare-line').textContent = beat === null
+    ? `You're one of the first ${n} ${stats.players === 1 ? 'player' : 'players'} today. Check back later to see how you compare.`
+    : beat < 1 ? `A tough one: most of today's ${n} players scored higher. New puzzle tomorrow.`
+    : beat > 99 ? `You scored higher than everyone else today, out of ${n} players.`
+    : `You scored higher than ${beat}% of ${n} players today.`;
+  const top = Math.max(1, ...stats.scores);
+  const you = Math.min(stats.scores.length - 1, Math.floor((mine / max) * (stats.scores.length - 1) + 1e-9));
+  $('compare-chart').replaceChildren(...stats.scores.map((c, i) => {
+    const bar = document.createElement('span');
+    bar.className = i === you ? 'bar you' : 'bar';
+    bar.style.height = `${Math.max(c ? 6 : 2, Math.round((c / top) * 100))}%`;
+    return bar;
+  }));
+  $('compare-chart').setAttribute('aria-label', `Score distribution of ${n} players; your score is highlighted`);
+  $('compare-axis-max').textContent = max.toLocaleString('en-US');
+  // each round: what most players managed, next to yours
+  [...$('done-rounds').children].forEach((li, i) => {
+    const m = stats.medianKm?.[i];
+    if (m === undefined || m === null) return;
+    li.querySelector('.median')?.remove();
+    const span = document.createElement('span');
+    span.className = 'median';
+    span.textContent = ` · half of players got ${KM_LABEL(m)}`;
+    li.append(span);
+  });
+  box.hidden = false;
 }
 
 function updateStats() {
@@ -199,7 +256,8 @@ function updateStats() {
 const streakLine = (s) => `🔥 ${s.streak}-day streak · best ${s.best} · ${s.played} played`;
 
 $('share-result').addEventListener('click', async () => {
-  const text = shareText(puzzle.number, progress.guesses, `${location.origin}/daily/`);
+  // The link previews as this result's card: score and colour row (guesses drawn after the day).
+  const text = shareText(puzzle.number, progress.guesses, `${location.origin}/d/${puzzle.date}/${encodeGuesses(progress.guesses)}`);
   const label = $('share-result');
   if (navigator.share) {
     try { await navigator.share({ text }); return; } catch (e) { if (e?.name === 'AbortError') return; }

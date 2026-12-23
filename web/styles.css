@@ -168,6 +168,14 @@ h2 { margin: 0; font-weight: 500; font-size: 20px; letter-spacing: -0.02em; }
 .done-streak { margin: 0; color: var(--muted); }
 .done-rounds { margin: 6px 0 0; padding-left: 20px; color: var(--muted); display: grid; gap: 4px; font-size: 15px; }
 .daily-error { padding: 0 48px; }
+.compare { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; border-top: 1px solid var(--line); margin-top: 6px; }
+.compare h3 { margin: 12px 0 0; font-family: var(--mono); font-size: 12px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.compare-line { margin: 0; font-size: 17px; }
+.compare-chart { display: flex; align-items: flex-end; gap: 3px; height: 72px; max-width: 520px; }
+.compare-chart .bar { flex: 1; background: #DAD6CE; border-radius: 3px 3px 0 0; }
+.compare-chart .bar.you { background: var(--accent); }
+.compare-axis { display: flex; justify-content: space-between; max-width: 520px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.done-rounds .median { color: var(--faint); }
 
 @media (max-width: 760px) {
   .nav, .hero, .strip-wrap, .foot { padding-left: 20px; padding-right: 20px; }
